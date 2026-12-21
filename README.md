@@ -36,11 +36,22 @@ Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerd
 
 Links: Koordinatensystem, Ebenenliste (oben = vorne; mit der Maus ziehen oder ▲ ▼) und die
 Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. „+ Funktion“ und „+ Element“ (Punkt,
-Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel). **Exportieren** speichert SVG (Standard), PDF oder PNG,
+Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel,
+Einheitskreis, Kreis, Winkel am Kreis, Strecke). **Exportieren** speichert SVG (Standard), PDF oder PNG,
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
 
 In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sich an),
 **Ziehen** verschiebt den Ausschnitt (rastet am Gitter ein).
+
+Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Unter **Erweitert** beim
+Koordinatensystem: Einteilung in Vielfachen von π, Skala nur in einem Teilbereich
+(z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`.
+
+**Einheitskreis neben dem Sinusgraphen:** „+ Element → Einheitskreis links der y-Achse“. Der Kreis
+bleibt auf dem Papier rund, auch wenn x und y verschieden eingeteilt sind (Radius = 1 Einheit der
+y-Achse). Die x-Achse wird nach links verlängert, links vom Ursprung ohne Skala und Gitter.
+Strecken verbinden Punkte auf dem Kreis, den Mittelpunkt, Punkte auf Funktionen oder das Lot auf
+die x-Achse (siehe `beispiele/einheitskreis.py`).
 
 | Tasten | Wirkung |
 |---|---|
@@ -56,7 +67,8 @@ In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sic
 Ein Diagramm wird in einer Textdatei mit festem Aufbau definiert, z. B. `beispiele/geraden.toml`.
 Jede Funktion steht in einem eigenen `[[funktion]]`-Block; über ihre `id` beziehen sich Punkte,
 Steigungsdreiecke und Winkel auf sie. `ebenen` legt die Zeichenreihenfolge fest (von unten nach oben).
-Gespeichert werden nur Werte, die von der Voreinstellung abweichen.
+Gespeichert werden nur Werte, die von der Voreinstellung abweichen. Vielfache von π stehen
+lesbar als Text in der Datei, z. B. `schritt = "pi/2"`.
 
 ```bash
 .venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml --export     # ohne Fenster → geraden.svg
@@ -112,6 +124,17 @@ d.winkel(scheitel, punkt1, punkt2)                 # beliebiger Winkel
 d.funktion("2x/(x^2-4)", polstellen_linie=True)    # senkrechte Asymptoten gestrichelt
 ```
 
+Einheitskreis mit π-Achse:
+```python
+x = Achse(-5*pi/2, 3*pi, schritt=pi/2, pi_einheit=True, skala_von=0,
+          zusatzwerte=(pi/4,), gitter_nur_in_skala=True)
+k = d.kreis(radius=1, links_an_y_achse=True)                   # rund, links neben der y-Achse
+d.kreiswinkel(k, 60, beschriftung=r"$\alpha$")
+d.strecke(art1="kreis", kreis1=k, winkel1=60, art2="lot")       # sin α als Strecke
+d.strecke(art1="kreis", kreis1=k, winkel1=60, art2="funktion", funktion2=f, x2=pi/3, linienstil="--")
+d.punkt(0, kreis=k, winkel=60, name="P")
+```
+
 ### Ebenen (was liegt oben?)
 
 Jedes Element ist eine eigene Ebene, dazu kommen die festen Ebenen `"gitter"`, `"achsen"`,
@@ -139,5 +162,5 @@ bekannte Funktionsnamen erlaubt – so kann eine weitergegebene Diagramm-Datei k
 - `src/funktionen_zeichnen/datei.py` – Diagramme als TOML speichern und laden
 - `src/funktionen_zeichnen/__main__.py` – Start (Oberfläche oder `--export`)
 - `src/funktionen_zeichnen/gui/` – Oberfläche: `hauptfenster.py`, `eigenschaften.py`, `vorschau.py`, `eingaben.py`
-- `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen)
+- `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen, Einheitskreis)
 - `tests/` – automatische Tests

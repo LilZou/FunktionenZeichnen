@@ -13,7 +13,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ..diagramm import RAND_CM, Diagramm
-from .eingaben import RUNDE_SCHRITTE
+from .eingaben import PI_SCHRITTE, RUNDE_SCHRITTE
 
 MAX_GROESSE_CM = 150  # größere Diagramme sind fast immer ein Tippfehler (z. B. Schritt 0,01)
 ZOOM_PRO_RASTE = 1.2
@@ -32,9 +32,10 @@ def pruefe_groesse(d: Diagramm) -> None:
             raise ValueError("Die Unterteilung ist zu fein für diesen Bereich")
 
 
-def runder_schritt(wunsch: float) -> float:
-    """Der runde Schrittwert (… 1 · 2 · 2,5 · 5 · 10 …), der `wunsch` am nächsten kommt."""
-    return min(RUNDE_SCHRITTE, key=lambda s: abs(math.log(s / wunsch)))
+def runder_schritt(wunsch: float, pi: bool = False) -> float:
+    """Der runde Schrittwert (… 1 · 2 · 2,5 · 5 · 10 …), der `wunsch` am nächsten kommt –
+    bei einer π-Achse ein passendes Vielfaches von π (… π/4 · π/2 · π · 2π …)."""
+    return min(PI_SCHRITTE if pi else RUNDE_SCHRITTE, key=lambda s: abs(math.log(s / wunsch)))
 
 
 def _feinster(achse) -> float:
@@ -169,11 +170,12 @@ class Vorschau(QWidget):
             start, ende = basis["roh"][a]
             start, ende = m - (m - start) * faktor, m + (ende - m) * faktor
             basis["roh"][a] = [start, ende]
-            schritt = runder_schritt((ende - start) / basis["anzahl"][a])
+            pi = achse.pi_einheit
+            schritt = runder_schritt((ende - start) / basis["anzahl"][a], pi)
             sub, zahlen = basis["verhaeltnis"][a]
             achse.schritt = schritt
-            achse.subschritt = runder_schritt(schritt * sub) if sub else None
-            achse.beschriftung_schritt = runder_schritt(schritt * zahlen) if zahlen else None
+            achse.subschritt = runder_schritt(schritt * sub, pi) if sub else None
+            achse.beschriftung_schritt = runder_schritt(schritt * zahlen, pi) if zahlen else None
             raster = _feinster(achse)
             achse.start = _einrasten(start, raster, math.floor)
             achse.ende = _einrasten(ende, raster, math.ceil)

@@ -34,17 +34,34 @@ from .diagramm import (
     Diagramm,
     Funktion,
     Gitter,
+    Kreis,
     Pfeil,
     Punkt,
     Steigungsdreieck,
+    Strecke,
     Winkel,
+    pi_text,
 )
+from .term import zahl_einlesen
 
 VERSION = 1
 
 # Abschnitte für die Einstellungen und Listen für die Elemente
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
-_ELEMENTE = {"funktion": Funktion, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck, "winkel": Winkel}
+# Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
+_ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
+             "winkel": Winkel, "strecke": Strecke}
+_VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2"}
+_VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
+_PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt"}
+# Zahlen, die in der Datei auch als Text stehen dürfen, z. B. "3pi/2" (beim Speichern so geschrieben)
+_ZAHL_FELDER = {
+    Achse: {"start", "ende", "schritt", "beschriftung_schritt", "subschritt", "skala_von", "skala_bis"},
+    Funktion: {"von", "bis", "beschriftung_x"},
+    Punkt: {"x", "y"},
+    Steigungsdreieck: {"x1", "x2"},
+    Strecke: {"x1", "x2"},
+}
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
           Winkel: ("art", "beschriftung")}
 
@@ -75,7 +92,7 @@ def _als_dict(objekt) -> dict:
             wert = ""  # TOML kennt kein „nichts“: bewusst leere Beschriftung als leeren Text speichern
         if feld.name not in immer and feld.name != "id" and wert == _standard(feld):
             continue
-        if isinstance(wert, Funktion):
+        if isinstance(wert, (Funktion, Kreis)):
             wert = wert.id
         elif isinstance(wert, tuple) and wert and isinstance(wert[0], Funktion):
             wert = [f.id for f in wert]
@@ -85,10 +102,28 @@ def _als_dict(objekt) -> dict:
                 continue
         elif callable(wert):
             raise DateiFehler("Funktionen aus Python-Code (lambda) lassen sich nicht in einer Datei speichern")
+        if feld.name in _ZAHL_FELDER.get(type(objekt), ()):
+            wert = _pi_als_text(wert)
+        elif isinstance(objekt, Achse) and feld.name == "zusatzwerte":
+            wert = [_pi_als_text(w) for w in wert]
         ergebnis[feld.name] = wert
     if "id" in ergebnis:  # id zuerst, damit man jeden Block sofort zuordnen kann
         ergebnis = {"id": ergebnis.pop("id"), **ergebnis}
     return ergebnis
+
+
+def _pi_als_text(wert):
+    """π/2 → "pi/2", 3π → "3pi" (lesbarer als 1.5707963…); andere Zahlen bleiben Zahlen."""
+    if not isinstance(wert, (int, float)) or isinstance(wert, bool) or float(wert).is_integer():
+        return wert
+    text = pi_text(wert)
+    if text is None:
+        return wert
+    from fractions import Fraction
+    bruch = Fraction(wert / math.pi).limit_denominator(24)
+    p, n = bruch.numerator, bruch.denominator
+    zaehler = "pi" if p == 1 else "-pi" if p == -1 else f"{p}pi"
+    return zaehler if n == 1 else f"{zaehler}/{n}"
 
 
 def als_dict(d: Diagramm) -> dict:
@@ -176,13 +211,27 @@ def _baue(klasse, daten: dict, wo: str):
     daten = dict(daten)
     if klasse is AchsenStil and "pfeil" in daten:
         daten["pfeil"] = _baue(Pfeil, daten["pfeil"], f"{wo}.pfeil")
-    for name in ("scheitel", "punkt1", "punkt2"):
+    for name in _PAARE:
         if name in daten:
             daten[name] = tuple(daten[name])
+    for name in _ZAHL_FELDER.get(klasse, set()) & set(daten):
+        daten[name] = _zahl(daten[name], f"{wo} {name}")
+    if klasse is Achse:
+        if "zusatzwerte" in daten:
+            daten["zusatzwerte"] = tuple(_zahl(w, f"{wo} zusatzwerte") for w in daten["zusatzwerte"])
     try:
         return klasse(**daten)
     except TypeError as fehler:
         raise DateiFehler(f"Fehlende oder falsche Angabe in {wo}: {fehler}") from fehler
+
+
+def _zahl(wert, wo: str) -> float:
+    if isinstance(wert, str):
+        try:
+            return zahl_einlesen(wert)
+        except ValueError as fehler:
+            raise DateiFehler(f"{wo}: {fehler}") from fehler
+    return wert
 
 
 def aus_dict(daten: dict) -> Diagramm:
@@ -207,22 +256,34 @@ def aus_dict(daten: dict) -> Diagramm:
             raise DateiFehler(f"{wo}: {id_!r} ist keine Funktion")
         return f
 
-    for name in _ELEMENTE:  # Funktionen zuerst, damit Verweise auf sie aufgelöst werden können
+    def kreis_zu(id_, wo):
+        try:
+            k = d.element(id_)
+        except KeyError:
+            raise DateiFehler(f"{wo}: Es gibt keinen Kreis mit der id {id_!r}") from None
+        if not isinstance(k, Kreis):
+            raise DateiFehler(f"{wo}: {id_!r} ist kein Kreis")
+        return k
+
+    for name in _ELEMENTE:  # in dieser Reihenfolge, damit Verweise aufgelöst werden können
         for nummer, eintrag in enumerate(daten.get(name, []), start=1):
             wo = f"[[{name}]] Nr. {nummer}"
             eintrag = dict(eintrag)
-            if name == "punkt" and "auf" in eintrag:
-                eintrag["auf"] = funktion_zu(eintrag["auf"], wo)
-            if name == "steigungsdreieck" and "funktion" in eintrag:
-                eintrag["funktion"] = funktion_zu(eintrag["funktion"], wo)
+            for schluessel in list(eintrag):
+                if schluessel in _VERWEIS_FUNKTION and name != "funktion":
+                    eintrag[schluessel] = funktion_zu(eintrag[schluessel], wo)
+                elif schluessel in _VERWEIS_KREIS:
+                    eintrag[schluessel] = kreis_zu(eintrag[schluessel], wo)
             if name == "winkel" and "geraden" in eintrag:
                 eintrag["geraden"] = tuple(funktion_zu(g, wo) for g in eintrag["geraden"])
             element = _baue(_ELEMENTE[name], eintrag, wo)
             try:
-                if name == "punkt" and element.y is None and element.auf is None:
-                    raise ValueError("Punkt braucht entweder y oder auf")
+                if name == "punkt":
+                    d.punkt_lage(element)
                 if name == "winkel":
                     d.winkel_geometrie(element)
+                if name == "strecke":
+                    d.strecken_punkte(element)
                 if name == "funktion" and element.farbe is None:
                     element.farbe = _naechste_farbe(d)
                 d._einfuegen(element)

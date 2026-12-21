@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 from PySide6.QtCore import Signal
@@ -19,9 +20,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import FESTE_EBENEN, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel
+from ..diagramm import FESTE_EBENEN, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
 from ..term import term_einlesen
-from .eingaben import FEHLER_STIL, Aufklapper, FarbKnopf, SchrittZahl, Zahl, ZahlFeld, hinweis
+from .eingaben import (
+    FEHLER_STIL,
+    Aufklapper,
+    FarbKnopf,
+    SchrittZahl,
+    Zahl,
+    ZahlFeld,
+    hinweis,
+    pi_kurz,
+    zahl_aus_text,
+    zahl_oder_pi,
+)
+
+LINIENARTEN = {"durchgezogen": "-", "gestrichelt": "--", "gepunktet": ":", "Strich-Punkt": "-."}
 
 
 class Formular(QWidget):
@@ -100,6 +114,7 @@ class KoordinatenFormular(Formular):
         super().__init__("Koordinatensystem")
         self.d = d
         self.felder: list[tuple] = []  # (Feld, Achse, Attribut) – für aktualisieren()
+        self.zusatz_felder: list[tuple] = []  # wie felder, aber ZahlFeld/Schalter im Bereich „Erweitert“
         raster = QGridLayout()
         for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung"]):
             raster.addWidget(QLabel(kopf), 0, spalte)
@@ -127,13 +142,49 @@ class KoordinatenFormular(Formular):
         schrift.currentIndexChanged.connect(lambda i: self._setze(d, "schrift", ["serif", "sans"][i]))
         self.form.addRow("Schrift", schrift)
 
+        for feld, achse, attr in self.felder:
+            feld.pi_anzeige = achse.pi_einheit
+            if isinstance(feld, SchrittZahl):
+                feld.pi_modus(achse.pi_einheit)
+            else:
+                feld.lineEdit().setText(feld.textFromValue(feld.value()))
+
         erweitert = Aufklapper()
-        self.zahl(d.x, "cm_pro_schritt", "cm pro Schritt (x)", form=erweitert.form,
-                  minimum=0.1, maximum=10, schritt=0.1, einheit="cm")
-        self.zahl(d.y, "cm_pro_schritt", "cm pro Schritt (y)", form=erweitert.form,
-                  minimum=0.1, maximum=10, schritt=0.1, einheit="cm")
-        erweitert.form.addRow(hinweis("Gleiche Werte bei x und y ergeben ein quadratisches Gitter – "
-                                      "auch wenn die Schritte verschieden sind (z. B. 1 und 10)."))
+        tabelle = QGridLayout()
+        tabelle.addWidget(QLabel("<i>x</i>"), 0, 1)
+        tabelle.addWidget(QLabel("<i>y</i>"), 0, 2)
+        zeilen = ["cm pro Schritt", "in Vielfachen von π", "Skala erst ab", "Skala nur bis",
+                  "Gitter nur bei der Skala", "weitere Zahlen"]
+        for zeile, text in enumerate(zeilen, start=1):
+            tabelle.addWidget(QLabel(text), zeile, 0)
+        for spalte, achse in enumerate((d.x, d.y), start=1):
+            cm = Zahl(achse.cm_pro_schritt, minimum=0.1, maximum=10, schritt=0.1, einheit="cm")
+            cm.valueChanged.connect(lambda w, a=achse: self._setze(a, "cm_pro_schritt", w))
+            tabelle.addWidget(cm, 1, spalte)
+            pi = QCheckBox()
+            pi.setChecked(achse.pi_einheit)
+            pi.setToolTip("Schritte und Zahlen als π/2, π, 3π/2 … – z. B. für Sinus und Kosinus")
+            pi.toggled.connect(lambda an, a=achse: self._pi_umschalten(a, an))
+            tabelle.addWidget(pi, 2, spalte)
+            for zeile, attr in ((3, "skala_von"), (4, "skala_bis")):
+                feld = ZahlFeld(getattr(achse, attr), "ganze Achse")
+                feld.wert_geaendert.connect(lambda w, a=achse, n=attr: self._setze(a, n, w))
+                tabelle.addWidget(feld, zeile, spalte)
+                self.zusatz_felder.append((feld, achse, attr))
+            nur = QCheckBox()
+            nur.setChecked(achse.gitter_nur_in_skala)
+            nur.toggled.connect(lambda an, a=achse: self._setze(a, "gitter_nur_in_skala", an))
+            tabelle.addWidget(nur, 5, spalte)
+            weitere = QLineEdit("; ".join(zahl_oder_pi(w) for w in achse.zusatzwerte))
+            weitere.setPlaceholderText("z. B. pi/4")
+            weitere.textEdited.connect(lambda t, a=achse, f=weitere: self._weitere_zahlen(a, f, t))
+            tabelle.addWidget(weitere, 6, spalte)
+        erweitert.form.addRow(tabelle)
+        erweitert.form.addRow(hinweis(
+            "Gleiche „cm pro Schritt“ bei x und y ergeben ein quadratisches Gitter – auch wenn die Schritte "
+            "verschieden sind (z. B. 1 und 10).<br>"
+            "„Skala erst ab 0“ lässt links der y-Achse Platz, z. B. für einen Einheitskreis. "
+            "Weitere Zahlen mit Semikolon trennen: pi/4; 3pi/4."))
         self.aussen.addWidget(erweitert)
 
     def aktualisieren(self) -> None:
@@ -142,6 +193,37 @@ class KoordinatenFormular(Formular):
             feld.blockSignals(True)
             feld.setValue(getattr(achse, attr) or 0)
             feld.blockSignals(False)
+        for feld, achse, attr in self.zusatz_felder:
+            feld.setText(zahl_oder_pi(getattr(achse, attr)))
+
+    def _pi_umschalten(self, achse, an: bool) -> None:
+        """Achse auf Vielfache von π umstellen (oder zurück) und die Schritte passend wählen."""
+        achse.pi_einheit = an
+        einheit = math.pi / 2 if an else 1.0
+        if an == (pi_kurz(achse.schritt) is None):  # Schritt passt nicht zur neuen Einteilung
+            achse.schritt = einheit
+            if achse.subschritt:
+                achse.subschritt = einheit / 2
+            achse.beschriftung_schritt = None
+            raster = achse.subschritt or achse.schritt
+            achse.start = math.floor(achse.start / raster + 1e-9) * raster
+            achse.ende = math.ceil(achse.ende / raster - 1e-9) * raster
+        for feld, a, _ in self.felder:
+            if a is achse:
+                feld.pi_modus(an)
+        self.aktualisieren()
+        self.geaendert.emit()
+
+    def _weitere_zahlen(self, achse, feld: QLineEdit, text: str) -> None:
+        try:
+            werte = tuple(zahl_aus_text(t) for t in text.split(";") if t.strip())
+        except ValueError as fehler:
+            feld.setStyleSheet(FEHLER_STIL)
+            feld.setToolTip(str(fehler))
+            return
+        feld.setStyleSheet("")
+        feld.setToolTip("")
+        self._setze(achse, "zusatzwerte", werte)
 
 
 # ---------------------------------------------------------------------------- feste Ebenen
@@ -242,8 +324,7 @@ class FunktionFormular(Formular):
 
         self.farbe(f, "farbe", "Farbe")
         self.zahl(f, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
-        self.auswahl(f, "linienstil", "Linienart",
-                     {"durchgezogen": "-", "gestrichelt": "--", "gepunktet": ":", "Strich-Punkt": "-."})
+        self.auswahl(f, "linienstil", "Linienart", LINIENARTEN)
 
         bereich = QHBoxLayout()
         for attr in ("von", "bis"):
@@ -335,8 +416,12 @@ class PunktFormular(Formular):
         self.lage.addItem("frei (x und y angeben)", None)
         for f in d.funktionen:
             self.lage.addItem(f"auf {funktions_text(f)}", f)
-        if p.auf is not None:
-            self.lage.setCurrentIndex(1 + next(i for i, f in enumerate(d.funktionen) if f is p.auf))
+        for k in d.kreise:
+            self.lage.addItem(f"auf dem Kreis {k.id}", k)
+        traeger = p.kreis if p.kreis is not None else p.auf
+        for i in range(self.lage.count()):
+            if traeger is not None and self.lage.itemData(i) is traeger:
+                self.lage.setCurrentIndex(i)
         self.lage.currentIndexChanged.connect(self._lage_aendern)
         self.form.addRow("Lage", self.lage)
 
@@ -345,8 +430,12 @@ class PunktFormular(Formular):
         self.form.addRow("x", self.x)
         self.y = ZahlFeld(p.y, "liegt auf der Funktion")
         self.y.wert_geaendert.connect(lambda w: w is not None and self._setze(p, "y", w))
-        self.y.setEnabled(p.auf is None)
         self.form.addRow("y", self.y)
+        self.winkel = Zahl(p.winkel, minimum=-360, maximum=720, schritt=15, dezimalen=2, einheit="°")
+        self.winkel.setToolTip("gemessen von der positiven x-Richtung, gegen den Uhrzeigersinn")
+        self.winkel.valueChanged.connect(lambda w: self._setze(p, "winkel", w))
+        self.form.addRow("Winkel", self.winkel)
+        self._felder_zeigen()
 
         self.schalter(p, "koordinaten", "Koordinaten anzeigen, z. B. S (2|3)")
         self.auswahl(p, "position", "Beschriftung", POSITIONEN)
@@ -359,24 +448,32 @@ class PunktFormular(Formular):
         self.form.addRow(hinweis("Indizes mit Unterstrich: S_1, P_{12}."))
         self.ende()
 
+    def _felder_zeigen(self) -> None:
+        auf_kreis = self.p.kreis is not None
+        self.form.setRowVisible(self.x, not auf_kreis)
+        self.form.setRowVisible(self.y, not auf_kreis)
+        self.form.setRowVisible(self.winkel, auf_kreis)
+        self.y.setEnabled(self.p.auf is None)
+
     def _lage_aendern(self) -> None:
-        f = self.lage.currentData()
-        if f is None and self.p.auf is not None:  # von „auf f“ zu „frei“: y-Wert übernehmen
-            from ..term import auswerter
-            import numpy as np
-            y = float(auswerter(self.p.auf.term)(np.array([self.p.x]))[0])
-            self.p.y = round(y, 6) if y == y else 0.0
-            self.y.setText(self.y_text())
-        elif f is not None:
-            self.p.y = None
+        neu = self.lage.currentData()
+        p = self.p
+        if neu is None and (p.auf is not None or p.kreis is not None):
+            x, y = self.d.punkt_lage(p)  # von „auf …“ zu „frei“: aktuelle Lage übernehmen
+            p.x = round(x, 6)
+            p.y = round(y, 6) if y == y else 0.0
+            self.x.setText(zahl_oder_pi(p.x))
+            self.y.setText(zahl_oder_pi(p.y))
+        p.auf = neu if isinstance(neu, Funktion) else None
+        p.kreis = neu if isinstance(neu, Kreis) else None
+        if neu is not None:
+            p.y = None
             self.y.setText("")
-        self.p.auf = f
-        self.y.setEnabled(f is None)
+        self._felder_zeigen()
         self.geaendert.emit()
 
     def y_text(self) -> str:
-        from .eingaben import zahl_anzeigen
-        return zahl_anzeigen(self.p.y, 6)
+        return zahl_oder_pi(self.p.y)
 
 
 class DreieckFormular(Formular):
@@ -442,7 +539,7 @@ class DreieckFormular(Formular):
 
 class WinkelFormular(Formular):
     ARTEN = {"steigung": "Schnittwinkel mit der x-Achse", "schnitt": "Schnittwinkel zweier Geraden",
-             "frei": "freier Winkel (Scheitel und zwei Punkte)"}
+             "frei": "freier Winkel (Scheitel und zwei Punkte)", "kreis": "Winkel am Kreismittelpunkt"}
 
     def __init__(self, d: Diagramm, w: Winkel):
         super().__init__("Winkel – " + self.ARTEN[w.art])
@@ -456,6 +553,9 @@ class WinkelFormular(Formular):
                 feld.setCurrentIndex(next(i for i, f in enumerate(d.funktionen) if f is w.geraden[nummer]))
                 feld.currentIndexChanged.connect(lambda i, n=nummer, c=feld: self._gerade(n, c))
                 self.form.addRow("Gerade" if w.art == "steigung" else f"{nummer + 1}. Gerade", feld)
+        elif w.art == "kreis":
+            self.form.addRow("Kreis", kreis_auswahl(d, w.kreis, lambda k: self._pruefen_und_setzen("kreis", k)))
+            self.zahl(w, "kreiswinkel", "Größe", minimum=-360, maximum=360, schritt=15, dezimalen=2, einheit="°")
         else:
             for attr, label in (("scheitel", "Scheitel"), ("punkt1", "Punkt auf Schenkel 1"),
                                 ("punkt2", "Punkt auf Schenkel 2")):
@@ -519,6 +619,222 @@ class WinkelFormular(Formular):
         self._pruefen_und_setzen(attr, tuple(punkt))
 
 
+def kreis_auswahl(d: Diagramm, aktuell, gewaehlt) -> QComboBox:
+    feld = QComboBox()
+    for k in d.kreise:
+        feld.addItem(f"Kreis {k.id}", k)
+        if k is aktuell:
+            feld.setCurrentIndex(feld.count() - 1)
+    feld.currentIndexChanged.connect(lambda i: gewaehlt(feld.itemData(i)))
+    return feld
+
+
+def platz_fuer_kreis(d: Diagramm, k: Kreis) -> None:
+    """x-Achse nach links verlängern, bis der Kreis links der y-Achse ganz hineinpasst.
+    Links vom Ursprung gibt es dann keine Skala und kein Gitter."""
+    d.x.skala_von = 0.0 if d.x.skala_von is None else d.x.skala_von
+    d.x.gitter_nur_in_skala = True
+    x0 = d._achsen_lage()[0]
+    links = x0 - d._mm_x(2 * d.kreis_radius_mm(k) + k.abstand_mm + 4)
+    raster = d.x.subschritt or d.x.schritt
+    d.x.start = math.floor(links / raster) * raster
+
+
+class KreisFormular(Formular):
+    def __init__(self, d: Diagramm, k: Kreis):
+        super().__init__("Kreis")
+        self.d, self.k = d, k
+        links = QCheckBox("links neben der y-Achse (z. B. Einheitskreis)")
+        links.setChecked(k.links_an_y_achse)
+        links.toggled.connect(self._links_umschalten)
+        self.form.addRow("", links)
+        zeile = QHBoxLayout()
+        self.mitte = []
+        for i in (0, 1):
+            feld = ZahlFeld(k.mittelpunkt[i])
+            feld.wert_geaendert.connect(lambda w, i_=i: self._mitte(i_, w))
+            zeile.addWidget(QLabel("xy"[i]))
+            zeile.addWidget(feld)
+            self.mitte.append(feld)
+        self.mitte_zeile = QWidget()
+        self.mitte_zeile.setLayout(zeile)
+        zeile.setContentsMargins(0, 0, 0, 0)
+        self.form.addRow("Mittelpunkt", self.mitte_zeile)
+        self.form.setRowVisible(self.mitte_zeile, not k.links_an_y_achse)
+
+        radius = QHBoxLayout()
+        feld = ZahlFeld(k.radius)
+        feld.wert_geaendert.connect(lambda w: w is not None and w > 0 and self._setze(k, "radius", w))
+        radius.addWidget(feld)
+        einheit = QComboBox()
+        einheiten = {"Einheiten der y-Achse": "y", "Einheiten der x-Achse": "x", "cm": "cm"}
+        einheit.addItems(list(einheiten))
+        einheit.setCurrentIndex(list(einheiten.values()).index(k.radius_einheit))
+        einheit.currentIndexChanged.connect(lambda i: self._setze(k, "radius_einheit", list(einheiten.values())[i]))
+        radius.addWidget(einheit)
+        self.form.addRow("Radius", radius)
+
+        self.farbe(k, "farbe", "Farbe")
+        self.zahl(k, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
+        self.auswahl(k, "linienstil", "Linienart", LINIENARTEN)
+        knopf = QPushButton("Platz links der y-Achse schaffen")
+        knopf.setToolTip("x-Achse nach links verlängern, damit der Kreis ganz zu sehen ist")
+        knopf.clicked.connect(lambda: (platz_fuer_kreis(d, k), self.geaendert.emit()))
+        self.form.addRow("", knopf)
+
+        erweitert = Aufklapper()
+        self.zahl(k, "abstand_mm", "Abstand zur y-Achse", form=erweitert.form, minimum=0, maximum=60,
+                  schritt=1, einheit="mm")
+        self.schalter(k, "fuellen", "Kreisfläche leicht einfärben", form=erweitert.form)
+        self.aussen.addWidget(erweitert)
+        self.form.addRow(hinweis("Der Kreis bleibt auf dem Papier rund, auch wenn x- und y-Achse "
+                                 "verschieden eingeteilt sind."))
+        self.ende()
+
+    def _links_umschalten(self, an: bool) -> None:
+        if not an:  # bisherige Lage als festen Mittelpunkt übernehmen
+            mx, my = self.d.kreis_mitte(self.k)
+            self.k.mittelpunkt = (round(mx, 6), round(my, 6))
+            for feld, wert in zip(self.mitte, self.k.mittelpunkt):
+                feld.setText(zahl_oder_pi(wert))
+        self.form.setRowVisible(self.mitte_zeile, not an)
+        self._setze(self.k, "links_an_y_achse", an)
+
+    def _mitte(self, i: int, wert) -> None:
+        if wert is None:
+            return
+        mitte = list(self.k.mittelpunkt)
+        mitte[i] = wert
+        self._setze(self.k, "mittelpunkt", tuple(mitte))
+
+
+ENDPUNKT_ARTEN = {"frei": "frei (x und y)", "kreis": "auf einem Kreis", "mitte": "Kreismittelpunkt",
+                  "funktion": "auf einer Funktion", "lot": "Lot auf die x-Achse"}
+
+
+class StreckeFormular(Formular):
+    def __init__(self, d: Diagramm, s: Strecke):
+        super().__init__("Strecke")
+        self.d, self.s = d, s
+        self.fehler = FehlerZeile()
+        self.zeilen: dict[int, dict[str, QWidget]] = {}
+        for i in (1, 2):
+            self._endpunkt(i)
+        self.form.addRow(self.fehler)
+        self.farbe(s, "farbe", "Farbe")
+        self.zahl(s, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
+        self.auswahl(s, "linienstil", "Linienart", LINIENARTEN)
+        self.form.addRow(hinweis("Beispiel Einheitskreis: Endpunkt 1 auf dem Kreis bei 60°, "
+                                 "Endpunkt 2 als Lot auf die x-Achse ergibt die Sinus-Strecke."))
+        self.ende()
+
+    def _endpunkt(self, i: int) -> None:
+        s, d = self.s, self.d
+        art = QComboBox()
+        moeglich = [a for a in ENDPUNKT_ARTEN
+                    if (a not in ("kreis", "mitte") or d.kreise) and (a != "funktion" or d.funktionen)]
+        if getattr(s, f"art{i}") not in moeglich:
+            moeglich.append(getattr(s, f"art{i}"))
+        for a in moeglich:
+            art.addItem(ENDPUNKT_ARTEN[a], a)
+        art.setCurrentIndex(moeglich.index(getattr(s, f"art{i}")))
+        art.currentIndexChanged.connect(lambda _, i_=i, c=art: self._art(i_, c.currentData()))
+        self.form.addRow(QLabel(f"<b>Endpunkt {i}</b>"))
+        self.form.addRow("Art", art)
+
+        felder: dict[str, QWidget] = {}
+        punkt = getattr(s, f"punkt{i}") or (0.0, 0.0)
+        zeile = QHBoxLayout()
+        zeile.setContentsMargins(0, 0, 0, 0)
+        for k in (0, 1):
+            feld = ZahlFeld(punkt[k])
+            feld.wert_geaendert.connect(lambda w, i_=i, k_=k: self._punkt(i_, k_, w))
+            zeile.addWidget(QLabel("xy"[k]))
+            zeile.addWidget(feld)
+        felder["punkt"] = QWidget()
+        felder["punkt"].setLayout(zeile)
+        self.form.addRow("Punkt", felder["punkt"])
+
+        felder["kreis"] = kreis_auswahl(d, getattr(s, f"kreis{i}"),
+                                        lambda k, i_=i: self._pruefen_und_setzen(f"kreis{i_}", k))
+        self.form.addRow("Kreis", felder["kreis"])
+        felder["winkel"] = Zahl(getattr(s, f"winkel{i}"), minimum=-360, maximum=720, schritt=15,
+                                dezimalen=2, einheit="°")
+        felder["winkel"].valueChanged.connect(lambda w, i_=i: self._pruefen_und_setzen(f"winkel{i_}", w))
+        self.form.addRow("Winkel", felder["winkel"])
+
+        funktion = QComboBox()
+        for f in d.funktionen:
+            funktion.addItem(funktions_text(f), f)
+            if f is getattr(s, f"funktion{i}"):
+                funktion.setCurrentIndex(funktion.count() - 1)
+        funktion.currentIndexChanged.connect(
+            lambda _, i_=i, c=funktion: self._pruefen_und_setzen(f"funktion{i_}", c.currentData()))
+        felder["funktion"] = funktion
+        self.form.addRow("Funktion", funktion)
+        felder["x"] = ZahlFeld(getattr(s, f"x{i}"))
+        felder["x"].wert_geaendert.connect(lambda w, i_=i: w is not None and self._pruefen_und_setzen(f"x{i_}", w))
+        self.form.addRow("bei x =", felder["x"])
+        self.zeilen[i] = felder
+        self._sichtbar(i)
+
+    def _sichtbar(self, i: int) -> None:
+        art = getattr(self.s, f"art{i}")
+        noetig = {"frei": {"punkt"}, "kreis": {"kreis", "winkel"}, "mitte": {"kreis"},
+                  "funktion": {"funktion", "x"}, "lot": set()}[art]
+        for name, feld in self.zeilen[i].items():
+            self.form.setRowVisible(feld, name in noetig)
+
+    def _art(self, i: int, art: str) -> None:
+        s = self.s
+        alt = {n: getattr(s, n) for n in (f"art{i}", f"punkt{i}", f"kreis{i}", f"funktion{i}")}
+        if art == "frei" and getattr(s, f"punkt{i}") is None:
+            try:  # bisherige Lage als Startwert
+                x, y = self.d._endpunkt(s, i)
+            except ValueError:
+                x, y = 0.0, 0.0
+            setattr(s, f"punkt{i}", (round(x, 6), round(y, 6)))
+        if art in ("kreis", "mitte") and getattr(s, f"kreis{i}") is None and self.d.kreise:
+            setattr(s, f"kreis{i}", self.d.kreise[0])
+        if art == "funktion" and getattr(s, f"funktion{i}") is None and self.d.funktionen:
+            setattr(s, f"funktion{i}", self.d.funktionen[0])
+        setattr(s, f"art{i}", art)
+        try:
+            self.d.strecken_punkte(s)
+        except ValueError as fehler:
+            for n, w in alt.items():
+                setattr(s, n, w)
+            self.fehler.zeigen(str(fehler))
+            return
+        self.fehler.zeigen(None)
+        punkt = getattr(s, f"punkt{i}")
+        if punkt is not None:
+            felder = self.zeilen[i]["punkt"].findChildren(ZahlFeld)
+            for feld, wert in zip(felder, punkt):
+                feld.setText(zahl_oder_pi(wert))
+        self._sichtbar(i)
+        self.geaendert.emit()
+
+    def _punkt(self, i: int, k: int, wert) -> None:
+        if wert is None:
+            return
+        punkt = list(getattr(self.s, f"punkt{i}") or (0.0, 0.0))
+        punkt[k] = wert
+        self._pruefen_und_setzen(f"punkt{i}", tuple(punkt))
+
+    def _pruefen_und_setzen(self, attr, neu) -> None:
+        alt = getattr(self.s, attr)
+        setattr(self.s, attr, neu)
+        try:
+            self.d.strecken_punkte(self.s)
+        except ValueError as fehler:
+            setattr(self.s, attr, alt)
+            self.fehler.zeigen(str(fehler))
+            return
+        self.fehler.zeigen(None)
+        self.geaendert.emit()
+
+
 class SpaeterFormular(Formular):
     def __init__(self, titel: str):
         super().__init__(titel)
@@ -544,4 +860,8 @@ def formular_fuer(d: Diagramm, element) -> Formular:
         return DreieckFormular(d, element)
     if isinstance(element, Winkel):
         return WinkelFormular(d, element)
+    if isinstance(element, Kreis):
+        return KreisFormular(d, element)
+    if isinstance(element, Strecke):
+        return StreckeFormular(d, element)
     return SpaeterFormular(type(element).__name__)

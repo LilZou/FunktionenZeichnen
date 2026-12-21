@@ -48,6 +48,11 @@ class Achse:
     beschriftung_schritt: float | None = None  # Abstand der Zahlen; None = schritt
     subschritt: float | None = None  # feines Gitter; None = kein Subgitter
     cm_pro_schritt: float = 1.0  # gleich bei beiden Achsen → quadratisches Gitter
+    pi_einheit: bool = False  # Zahlen als Vielfache von π schreiben (π/2, π, 3π/2 …)
+    skala_von: float | None = None  # Striche und Zahlen nur in diesem Bereich (None = ganze Achse)
+    skala_bis: float | None = None
+    zusatzwerte: tuple[float, ...] = ()  # weitere Striche mit Zahl, z. B. π/4
+    gitter_nur_in_skala: bool = False  # Gitter nur über dem Skalenbereich
 
 
 @dataclass
@@ -90,6 +95,21 @@ class Funktion:
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
+@dataclass
+class Kreis:
+    """Kreis, der auf dem Papier immer rund ist – auch bei verschieden skalierten Achsen."""
+    mittelpunkt: tuple[float, float] = (0.0, 0.0)
+    radius: float = 1.0
+    radius_einheit: Literal["y", "x", "cm"] = "y"  # Radius gemessen in Einheiten der y-/x-Achse oder in cm
+    links_an_y_achse: bool = False  # Mittelpunkt automatisch links neben der y-Achse (auf der x-Achse)
+    abstand_mm: float = 12.0  # Abstand des Kreises zur y-Achse (bei links_an_y_achse)
+    farbe: str = "black"
+    staerke_pt: float = 1.2
+    linienstil: str = "-"
+    fuellen: bool = False
+    id: str | None = None
+
+
 Position = Literal["oben", "unten", "links", "rechts",
                    "oben rechts", "oben links", "unten rechts", "unten links"]
 
@@ -102,8 +122,10 @@ _RICHTUNG = {
 @dataclass
 class Punkt:
     x: float
-    y: float | None = None  # None = Punkt liegt auf der Funktion `auf`
+    y: float | None = None  # None = Punkt liegt auf der Funktion `auf` oder auf dem Kreis `kreis`
     auf: Funktion | None = None
+    kreis: Kreis | None = None  # Punkt auf dem Kreis beim Winkel `winkel` (in Grad)
+    winkel: float = 0.0
     name: str | None = None  # z. B. "P" oder "S_1" (wird kursiv gesetzt)
     koordinaten: bool = False  # „(2 | 3)“ hinter den Namen schreiben
     position: Position = "oben rechts"  # wo die Beschriftung steht
@@ -135,8 +157,11 @@ class Winkel:
     punkt2: tuple[float, float] | None = None
     # art "steigung": Schnittwinkel von geraden[0] mit der x-Achse
     # art "schnitt": spitzer Schnittwinkel von geraden[0] und geraden[1]
-    art: Literal["frei", "steigung", "schnitt"] = "frei"
+    # art "kreis": Winkel am Kreismittelpunkt von der positiven x-Richtung bis `kreiswinkel` (in Grad)
+    art: Literal["frei", "steigung", "schnitt", "kreis"] = "frei"
     geraden: tuple[Funktion, ...] = ()
+    kreis: Kreis | None = None
+    kreiswinkel: float = 60.0
     beschriftung: str | None = r"$\alpha$"
     radius_mm: float = 9.0
     farbe: str = "black"
@@ -144,6 +169,47 @@ class Winkel:
     fuellen: bool = True  # Winkelfeld leicht einfärben
     gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
+
+
+Endpunkt = Literal["frei", "kreis", "mitte", "funktion", "lot"]
+
+
+@dataclass
+class Strecke:
+    """Strecke zwischen zwei Endpunkten. Jeder Endpunkt ist
+    frei (punkt), auf einem Kreis (kreis + winkel in Grad), der Kreismittelpunkt (kreis),
+    auf einer Funktion (funktion + x) oder das Lot des anderen Endpunkts auf die x-Achse."""
+    art1: Endpunkt = "frei"
+    punkt1: tuple[float, float] | None = None
+    kreis1: Kreis | None = None
+    winkel1: float = 0.0
+    funktion1: Funktion | None = None
+    x1: float = 0.0
+    art2: Endpunkt = "frei"
+    punkt2: tuple[float, float] | None = None
+    kreis2: Kreis | None = None
+    winkel2: float = 0.0
+    funktion2: Funktion | None = None
+    x2: float = 0.0
+    farbe: str = "black"
+    staerke_pt: float = 1.0
+    linienstil: str = "-"
+    id: str | None = None
+
+
+def pi_text(wert: float) -> str | None:
+    """Vielfaches von π als Formel: 3π/2 → $\\frac{3\\pi}{2}$; None, wenn es kein einfaches Vielfaches ist."""
+    from fractions import Fraction
+    q = wert / math.pi
+    bruch = Fraction(q).limit_denominator(24)
+    if abs(float(bruch) - q) > 1e-9:
+        return None
+    if bruch == 0:
+        return "0"
+    vorzeichen = "-" if bruch < 0 else ""
+    p, n = abs(bruch.numerator), bruch.denominator
+    zaehler = r"\pi" if p == 1 else rf"{p}\pi"
+    return f"${vorzeichen}{zaehler}$" if n == 1 else f"${vorzeichen}\\dfrac{{{zaehler}}}{{{n}}}$"
 
 
 def zahl_text(wert: float) -> str:
@@ -201,6 +267,13 @@ def abschneiden(xs: np.ndarray, ys: np.ndarray, unten: float, oben: float) -> tu
     return np.array(aus_x), np.array(aus_y)
 
 
+def abschneiden_rechteck(xs, ys, x_von, x_bis, y_von, y_bis) -> tuple[np.ndarray, np.ndarray]:
+    """Linienzug exakt am Rechteck abschneiden (erst oben/unten, dann links/rechts)."""
+    xs, ys = abschneiden(np.asarray(xs, float), np.asarray(ys, float), y_von, y_bis)
+    ys, xs = abschneiden(ys, xs, x_von, x_bis)
+    return xs, ys
+
+
 def raster(start: float, ende: float, schritt: float) -> list[float]:
     """Alle Vielfachen von schritt im Intervall [start, ende] (robust gegen Rundungsfehler)."""
     erster = math.ceil(start / schritt - 1e-9)
@@ -213,10 +286,11 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 # Standardreihenfolge neuer Elemente: Winkelbögen liegen hinter Achsen und Graphen, Punkte ganz oben
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
-_ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel"}
+_ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
+               Kreis: "kreis", Strecke: "strecke"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Steigungsdreieck: 5, Punkt: 6}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6}
 
 
 def _rang(e) -> int:
@@ -233,6 +307,10 @@ def ebenen_name(e) -> str:
         return f"Punkt {e.name or ''}".strip()
     if isinstance(e, Steigungsdreieck):
         return f"Steigungsdreieck an {e.funktion.beschriftung or e.funktion.term}"
+    if isinstance(e, Kreis):
+        return f"Kreis {e.id}"
+    if isinstance(e, Strecke):
+        return f"Strecke {e.id}"
     return f"Winkel {e.beschriftung or ''}".strip()
 
 
@@ -284,6 +362,14 @@ class Diagramm:
     @property
     def winkel_liste(self) -> list[Winkel]:
         return [e for e in self.ebenen if isinstance(e, Winkel)]
+
+    @property
+    def kreise(self) -> list[Kreis]:
+        return [e for e in self.ebenen if isinstance(e, Kreis)]
+
+    @property
+    def strecken(self) -> list[Strecke]:
+        return [e for e in self.ebenen if isinstance(e, Strecke)]
 
     def _index(self, element) -> int:
         for i, e in enumerate(self.ebenen):
@@ -357,10 +443,10 @@ class Diagramm:
         return f
 
     def punkt(self, x: float, y: float | None = None, **einstellungen) -> Punkt:
-        """Setzt einen Punkt; ohne y muss `auf=<Funktion>` angegeben werden."""
+        """Setzt einen Punkt; ohne y muss `auf=<Funktion>` oder `kreis=<Kreis>, winkel=…` angegeben werden."""
         p = Punkt(x, y, **einstellungen)
-        if p.y is None and p.auf is None:
-            raise ValueError("Punkt braucht entweder y oder auf=<Funktion>")
+        if p.y is None and p.auf is None and p.kreis is None:
+            raise ValueError("Punkt braucht y, auf=<Funktion> oder kreis=<Kreis>")
         self._einfuegen(p)
         return p
 
@@ -376,6 +462,23 @@ class Diagramm:
         self.winkel_geometrie(w)
         self._einfuegen(w)
         return w
+
+    def kreis(self, mittelpunkt=(0.0, 0.0), radius: float = 1.0, **einstellungen) -> Kreis:
+        """Kreis, auf dem Papier immer rund. Radius in Einheiten der y-Achse (radius_einheit="y")."""
+        k = Kreis(tuple(mittelpunkt), radius, **einstellungen)
+        self._einfuegen(k)
+        return k
+
+    def strecke(self, **einstellungen) -> Strecke:
+        """Strecke; Endpunkte siehe Klasse Strecke, z. B. art1="kreis", kreis1=k, winkel1=60."""
+        s = Strecke(**einstellungen)
+        self.strecken_punkte(s)  # Fehler sofort melden
+        self._einfuegen(s)
+        return s
+
+    def kreiswinkel(self, kreis: Kreis, grad: float, **einstellungen) -> Winkel:
+        """Winkel am Kreismittelpunkt von der positiven x-Richtung bis `grad`."""
+        return self._winkel_mit_geraden("kreis", (), dict(kreis=kreis, kreiswinkel=grad, **einstellungen))
 
     def steigungswinkel(self, gerade: Funktion, **einstellungen) -> Winkel:
         """Schnittwinkel einer Geraden mit der x-Achse (von der positiven x-Richtung aus gemessen)."""
@@ -393,6 +496,11 @@ class Diagramm:
 
     def winkel_geometrie(self, w: Winkel) -> tuple[tuple, tuple, tuple]:
         """Scheitel und je ein Punkt auf beiden Schenkeln – bei Geraden-Winkeln aus den aktuellen Termen."""
+        if w.art == "kreis":
+            if w.kreis is None:
+                raise ValueError("Für einen Winkel am Kreis wird ein Kreis gebraucht")
+            mitte = self.kreis_mitte(w.kreis)
+            return mitte, (mitte[0] + self._mm_x(10), mitte[1]), self.kreis_punkt(w.kreis, w.kreiswinkel)
         if w.art == "frei":
             if w.scheitel is None or w.punkt1 is None or w.punkt2 is None:
                 raise ValueError("Ein freier Winkel braucht scheitel, punkt1 und punkt2")
@@ -416,6 +524,75 @@ class Diagramm:
             vz = 1 if r1 @ r2 > 0 else -1  # Richtung so wählen, dass der Winkel spitz ist (auf dem Papier)
             return (xs, ys), (xs + 1, ys + m1), (xs + vz, ys + vz * m2)
         raise ValueError(f"Unbekannte Winkel-Art {w.art!r}")
+
+    # ------------------------------------------------------------------ Kreis und Strecke
+
+    def kreis_radius_mm(self, k: Kreis) -> float:
+        faktor = {"y": self._mm_pro_y(), "x": self._mm_pro_x(), "cm": 10.0}[k.radius_einheit]
+        return k.radius * faktor
+
+    def kreis_mitte(self, k: Kreis) -> tuple[float, float]:
+        if not k.links_an_y_achse:
+            return tuple(k.mittelpunkt)
+        x0, y0 = self._achsen_lage()
+        return x0 - self._mm_x(self.kreis_radius_mm(k) + k.abstand_mm), y0
+
+    def kreis_punkt(self, k: Kreis, grad: float) -> tuple[float, float]:
+        """Punkt auf dem Kreis beim Winkel `grad` (gemessen auf dem Papier, gegen den Uhrzeigersinn)."""
+        cx, cy = self.kreis_mitte(k)
+        r = self.kreis_radius_mm(k)
+        t = math.radians(grad)
+        return cx + self._mm_x(r * math.cos(t)), cy + self._mm_y(r * math.sin(t))
+
+    def _endpunkt(self, s: Strecke, i: int, tiefe: int = 0) -> tuple[float, float]:
+        art = getattr(s, f"art{i}")
+        if art == "frei":
+            p = getattr(s, f"punkt{i}")
+            if p is None:
+                raise ValueError(f"Endpunkt {i}: Koordinaten fehlen")
+            return float(p[0]), float(p[1])
+        if art in ("kreis", "mitte"):
+            k = getattr(s, f"kreis{i}")
+            if k is None:
+                raise ValueError(f"Endpunkt {i}: Kreis fehlt")
+            return self.kreis_punkt(k, getattr(s, f"winkel{i}")) if art == "kreis" else self.kreis_mitte(k)
+        if art == "funktion":
+            f = getattr(s, f"funktion{i}")
+            if f is None:
+                raise ValueError(f"Endpunkt {i}: Funktion fehlt")
+            x = getattr(s, f"x{i}")
+            return x, float(auswerter(f.term)(np.array([x]))[0])
+        if art == "lot":
+            if tiefe:
+                raise ValueError("Nicht beide Endpunkte können ein Lot sein")
+            anderer = self._endpunkt(s, 3 - i, tiefe=1)
+            return anderer[0], self._achsen_lage()[1]
+        raise ValueError(f"Unbekannte Endpunkt-Art {art!r}")
+
+    def strecken_punkte(self, s: Strecke) -> tuple[tuple[float, float], tuple[float, float]]:
+        return self._endpunkt(s, 1), self._endpunkt(s, 2)
+
+    # ------------------------------------------------------------------ Skala
+
+    def skalenbereich(self, achse: Achse) -> tuple[float, float]:
+        von = achse.start if achse.skala_von is None else max(achse.start, achse.skala_von)
+        bis = achse.ende if achse.skala_bis is None else min(achse.ende, achse.skala_bis)
+        return von, bis
+
+    def _skalenwerte(self, achse: Achse, schritt: float) -> list[float]:
+        von, bis = self.skalenbereich(achse)
+        werte = raster(von, bis, schritt) if von <= bis else []
+        for z in achse.zusatzwerte:
+            if achse.start - 1e-9 <= z <= achse.ende + 1e-9 and all(abs(z - w) > 1e-9 for w in werte):
+                werte.append(z)
+        return sorted(werte)
+
+    def zahl_beschriftung(self, achse: Achse, wert: float) -> str:
+        if achse.pi_einheit:
+            text = pi_text(wert)
+            if text is not None:
+                return text
+        return zahl_text(wert)
 
     # ------------------------------------------------------------------ Maßstab
 
@@ -466,6 +643,7 @@ class Diagramm:
             "gitter": self._gitter, "achsen": self._achsen,
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
+            Kreis: self._kreis, Strecke: self._strecke,
         }
         for nummer, e in enumerate(self.ebenen):
             z = 10 * (nummer + 1)  # jede Ebene hat 10 Stufen Platz für ihre Teile
@@ -485,12 +663,14 @@ class Diagramm:
             ebenen.append((self.x.subschritt, self.y.subschritt, g.sub_staerke_pt, g.sub_grau, z))
         if g.anzeigen:
             ebenen.append((self.x.schritt, self.y.schritt, g.staerke_pt, g.grau, z + 1))
+        x_von, x_bis = self.skalenbereich(self.x) if self.x.gitter_nur_in_skala else (self.x.start, self.x.ende)
+        y_von, y_bis = self.skalenbereich(self.y) if self.y.gitter_nur_in_skala else (self.y.start, self.y.ende)
+        if x_von > x_bis or y_von > y_bis:
+            return
         for sx, sy, staerke, grau, z in ebenen:
             farbe = str(grau)
-            ax.vlines(raster(self.x.start, self.x.ende, sx), self.y.start, self.y.ende,
-                      colors=farbe, linewidths=staerke, zorder=z)
-            ax.hlines(raster(self.y.start, self.y.ende, sy), self.x.start, self.x.ende,
-                      colors=farbe, linewidths=staerke, zorder=z)
+            ax.vlines(raster(x_von, x_bis, sx), y_von, y_bis, colors=farbe, linewidths=staerke, zorder=z)
+            ax.hlines(raster(y_von, y_bis, sy), x_von, x_bis, colors=farbe, linewidths=staerke, zorder=z)
 
     def _achsen_lage(self) -> tuple[float, float]:
         """Wo die Achsen liegen: im Ursprung, sonst am Rand des Zeichenbereichs."""
@@ -517,10 +697,10 @@ class Diagramm:
 
         # Skalenstriche
         s = a.strich_mm / 2
-        for xt in raster(self.x.start, self.x.ende, self.x.schritt):
+        for xt in self._skalenwerte(self.x, self.x.schritt):
             if xt != x0:
                 ax.plot([xt, xt], [y0 - self._mm_y(s), y0 + self._mm_y(s)], **linie)
-        for yt in raster(self.y.start, self.y.ende, self.y.schritt):
+        for yt in self._skalenwerte(self.y, self.y.schritt):
             if yt != y0:
                 ax.plot([x0 - self._mm_x(s), x0 + self._mm_x(s)], [yt, yt], **linie)
 
@@ -531,12 +711,14 @@ class Diagramm:
                        if a.zahlen_hintergrund else None)
         zahl = dict(color=a.farbe, zorder=z, clip_on=False, bbox=hintergrund)
         abstand = self._abstand_zahlen_mm()
-        for xt in raster(self.x.start, self.x.ende, self.x.beschriftung_schritt or self.x.schritt):
+        for xt in self._skalenwerte(self.x, self.x.beschriftung_schritt or self.x.schritt):
             if xt != x0:
-                ax.text(xt, y0 - self._mm_y(abstand), zahl_text(xt), ha="center", va="top", **zahl)
-        for yt in raster(self.y.start, self.y.ende, self.y.beschriftung_schritt or self.y.schritt):
+                ax.text(xt, y0 - self._mm_y(abstand), self.zahl_beschriftung(self.x, xt),
+                        ha="center", va="top", **zahl)
+        for yt in self._skalenwerte(self.y, self.y.beschriftung_schritt or self.y.schritt):
             if yt != y0:
-                ax.text(x0 - self._mm_x(abstand), yt, zahl_text(yt), ha="right", va="center", **zahl)
+                ax.text(x0 - self._mm_x(abstand), yt, self.zahl_beschriftung(self.y, yt),
+                        ha="right", va="center", **zahl)
         if a.null_beschriften and x0 == 0 and y0 == 0:
             ax.text(-self._mm_x(1.2), -self._mm_y(1.2), "0", ha="right", va="top", **zahl)
 
@@ -547,8 +729,15 @@ class Diagramm:
         # Achsenbeschriftungen bei den Pfeilspitzen: x unter dem Pfeil, y links vom Pfeil,
         # jeweils so weit außen, dass die letzte Zahl der Achse frei bleibt.
         pt_mm = 25.4 / 72 * a.schriftgroesse_pt
-        letzte_x = zahl_text(raster(self.x.start, self.x.ende, self.x.beschriftung_schritt or self.x.schritt)[-1])
-        x_frei = self.x.ende + self._mm_x(len(letzte_x) * 0.3 * pt_mm + 1.0)
+        werte = self._skalenwerte(self.x, self.x.beschriftung_schritt or self.x.schritt)
+        letzte = werte[-1] if werte else None
+        if letzte is None or abs(letzte - self.x.ende) > 1e-9:
+            breite = 0.0  # am Ende der Achse steht keine Zahl
+        elif self.x.pi_einheit and pi_text(letzte) not in (None, "0"):
+            breite = 1.2 * pt_mm  # Bruch mit π ist schmal, aber höher
+        else:
+            breite = len(zahl_text(letzte)) * 0.3 * pt_mm
+        x_frei = self.x.ende + self._mm_x(breite + 1.0)
         y_frei = self.y.ende + self._mm_y(0.35 * pt_mm + 1.0)
         achsentext = dict(color=a.farbe, zorder=z, clip_on=False, fontsize=a.titel_schriftgroesse_pt)
         ax.text(x_frei, y0 - self._mm_y(abstand), self.x.beschriftung, ha="left", va="top", **achsentext)
@@ -616,16 +805,48 @@ class Diagramm:
 
     # ------------------------------------------------------------------ Zusätze
 
+    def _linienzug(self, ax, xs, ys, z, **stil) -> None:
+        """Linie zeichnen, die am Zeichenbereich (plus 1 mm) endet – auch in SVG-Betrachtern ohne clipPath."""
+        rx, ry = self._mm_x(1), self._mm_y(1)
+        xs, ys = abschneiden_rechteck(xs, ys, self.x.start - rx, self.x.ende + rx,
+                                      self.y.start - ry, self.y.ende + ry)
+        if len(xs):
+            ax.plot(xs, ys, zorder=z, clip_on=False, **stil)
+
+    def _kreis(self, ax, k: Kreis, z: float) -> None:
+        cx, cy = self.kreis_mitte(k)
+        r = self.kreis_radius_mm(k)
+        t = np.linspace(0, 2 * math.pi, 361)
+        xs = cx + self._mm_x(r) * np.cos(t)
+        ys = cy + self._mm_y(r) * np.sin(t)
+        if k.fuellen:
+            ax.fill(xs, ys, color=k.farbe, alpha=0.08, linewidth=0, zorder=z)
+        self._linienzug(ax, xs, ys, z + 1, color=k.farbe, linewidth=k.staerke_pt, linestyle=k.linienstil)
+
+    def _strecke(self, ax, s: Strecke, z: float) -> None:
+        (x1, y1), (x2, y2) = self.strecken_punkte(s)
+        self._linienzug(ax, [x1, x2], [y1, y2], z, color=s.farbe, linewidth=s.staerke_pt,
+                        linestyle=s.linienstil, solid_capstyle="round")
+
+    def punkt_lage(self, p: Punkt) -> tuple[float, float]:
+        if p.kreis is not None:
+            return self.kreis_punkt(p.kreis, p.winkel)
+        if p.y is not None:
+            return p.x, p.y
+        if p.auf is None:
+            raise ValueError("Punkt braucht y, eine Funktion oder einen Kreis")
+        return p.x, float(auswerter(p.auf.term)(np.array([p.x]))[0])
+
     def _punkt(self, ax, p: Punkt, z: float) -> None:
-        y = p.y if p.y is not None else float(auswerter(p.auf.term)(np.array([p.x]))[0])
-        if not self._im_bereich(p.x, y):
+        x, y = self.punkt_lage(p)
+        if not self._im_bereich(x, y):
             return
         groesse = p.groesse_mm * 72 / 25.4  # mm → pt
         if p.stil == "kreuz":
-            ax.plot([p.x], [y], marker="x", markersize=groesse * 1.6, markeredgewidth=1.2,
+            ax.plot([x], [y], marker="x", markersize=groesse * 1.6, markeredgewidth=1.2,
                     color=p.farbe, zorder=z, clip_on=False)
         else:
-            ax.plot([p.x], [y], marker="o", markersize=groesse, markeredgewidth=1.0,
+            ax.plot([x], [y], marker="o", markersize=groesse, markeredgewidth=1.0,
                     markeredgecolor=p.farbe, markerfacecolor=p.farbe if p.stil == "voll" else "white",
                     zorder=z, clip_on=False)
         if p.name or p.koordinaten:
@@ -633,9 +854,9 @@ class Diagramm:
             if p.koordinaten:
                 def zahl(v):
                     return zahl_text(v).replace("\u2212", "-").replace(",", "{,}")
-                formel += rf"\,({zahl(p.x)}\,|\,{zahl(y)})"
+                formel += rf"\,({zahl(x)}\,|\,{zahl(y)})"
             text = f"${formel}$"
-            self._text_neben(ax, p.x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2)
+            self._text_neben(ax, x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2)
 
     def _im_bereich(self, x: float, y: float, rand_mm: float = 1.0) -> bool:
         """Liegt der Punkt im Zeichenbereich? Zusätze außerhalb werden nicht gezeichnet –

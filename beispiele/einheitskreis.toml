@@ -1,0 +1,91 @@
+# Diagramm für funktionen-zeichnen
+version = 1
+ebenen = ["gitter", "winkel1", "achsen", "zahlen", "achsentitel", "f", "k", "strecke1", "strecke2", "strecke3", "strecke4", "P", "punkt1"]
+
+[x_achse]
+start = "-5pi/2"
+ende = "3pi"
+schritt = "pi/2"
+beschriftung = "$x$"
+subschritt = "pi/4"
+cm_pro_schritt = 1.5
+pi_einheit = true
+skala_von = 0
+zusatzwerte = ["pi/4"]
+gitter_nur_in_skala = true
+
+[y_achse]
+start = -1
+ende = 1
+schritt = 0.5
+beschriftung = "$y$"
+subschritt = 0.25
+cm_pro_schritt = 1.5
+
+[[funktion]]
+id = "f"
+term = "sin(x)"
+von = 0
+farbe = "#1f4e9c"
+beschriftung = '$\sin$'
+beschriftung_x = "5pi/2"
+
+[[kreis]]
+id = "k"
+links_an_y_achse = true
+
+[[punkt]]
+id = "P"
+x = 0
+kreis = "k"
+winkel = 60
+name = "P"
+
+[[punkt]]
+id = "punkt1"
+x = "pi/3"
+auf = "f"
+
+[[winkel]]
+id = "winkel1"
+art = "kreis"
+kreis = "k"
+beschriftung = '$\alpha$'
+radius_mm = 7
+
+[[strecke]]
+id = "strecke1"
+art1 = "mitte"
+kreis1 = "k"
+art2 = "kreis"
+kreis2 = "k"
+winkel2 = 60
+
+[[strecke]]
+id = "strecke2"
+art1 = "kreis"
+kreis1 = "k"
+winkel1 = 60
+art2 = "lot"
+farbe = "#c0392b"
+staerke_pt = 1.6
+
+[[strecke]]
+id = "strecke3"
+art1 = "kreis"
+kreis1 = "k"
+winkel1 = 60
+art2 = "funktion"
+funktion2 = "f"
+x2 = "pi/3"
+staerke_pt = 0.8
+linienstil = "--"
+
+[[strecke]]
+id = "strecke4"
+art1 = "funktion"
+funktion1 = "f"
+x1 = "pi/3"
+art2 = "lot"
+farbe = "#c0392b"
+staerke_pt = 1.6

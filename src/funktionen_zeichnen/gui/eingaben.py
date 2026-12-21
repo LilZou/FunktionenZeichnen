@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import re
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -26,13 +29,38 @@ def zahl_anzeigen(wert: float, dezimalen: int = 4) -> str:
     return "0" if text in ("-0", "") else text.replace(".", ",")
 
 
+def pi_kurz(wert: float) -> str | None:
+    """Vielfaches von π als kurzer Text fürs Eingabefeld: 3π/2, π, −π/4; sonst None."""
+    from fractions import Fraction
+    q = wert / math.pi
+    bruch = Fraction(q).limit_denominator(24)
+    if abs(float(bruch) - q) > 1e-9:
+        return None
+    if bruch == 0:
+        return "0"
+    p, n = bruch.numerator, bruch.denominator
+    zaehler = "π" if abs(p) == 1 else f"{abs(p)}π"
+    return ("-" if p < 0 else "") + (zaehler if n == 1 else f"{zaehler}/{n}")
+
+
+def zahl_aus_text(text: str) -> float:
+    """„1,5“, „-2“, „pi/2“, „3π/2“, „sqrt(2)“ → Zahl (ValueError, wenn nicht lesbar)."""
+    return zahl_einlesen(text.replace("π", "pi"))
+
+
 class Zahl(QDoubleSpinBox):
-    """Zahlenfeld mit Pfeilen, Dezimalkomma und ohne überflüssige Nullen."""
+    """Zahlenfeld mit Pfeilen und Dezimalkomma; nimmt auch „pi/2“ an.
+
+    Intern mit 12 Nachkommastellen (sonst würde π/2 auf 1,571 gerundet),
+    angezeigt mit `dezimalen` Stellen – oder als Vielfaches von π, wenn `pi_anzeige` an ist.
+    """
 
     def __init__(self, wert: float, minimum: float = -1e6, maximum: float = 1e6,
-                 schritt: float = 1.0, dezimalen: int = 3, einheit: str = ""):
+                 schritt: float = 1.0, dezimalen: int = 3, einheit: str = "", pi_anzeige: bool = False):
         super().__init__()
-        self.setDecimals(dezimalen)
+        self.anzeige_dezimalen = dezimalen
+        self.pi_anzeige = pi_anzeige
+        self.setDecimals(12)
         self.setRange(minimum, maximum)
         self.setSingleStep(schritt)
         if einheit:
@@ -41,39 +69,63 @@ class Zahl(QDoubleSpinBox):
         self.setAccelerated(True)
 
     def textFromValue(self, wert: float) -> str:  # noqa: N802 (Qt-Name)
-        return zahl_anzeigen(wert, self.decimals())
+        if self.pi_anzeige:
+            text = pi_kurz(wert)
+            if text is not None:
+                return text
+        return zahl_anzeigen(wert, self.anzeige_dezimalen)
 
     def valueFromText(self, text: str) -> float:  # noqa: N802
-        text = text.removesuffix(self.suffix()).strip().replace(",", ".")
         try:
-            return float(text)
+            return zahl_aus_text(text.removesuffix(self.suffix()).strip())
         except ValueError:
             return self.value()
 
-    def validate(self, text, pos):  # Komma und Punkt erlauben
+    def validate(self, text, pos):  # Komma, Punkt und Ausdrücke wie „pi/2“ erlauben
         from PySide6.QtGui import QValidator
-        roh = text.removesuffix(self.suffix()).strip().replace(",", ".")
-        if roh in ("", "-", ".", "-."):
+        roh = text.removesuffix(self.suffix()).strip()
+        if not roh or roh in ("-", ",", "."):
             return QValidator.State.Intermediate, text, pos
-        try:
-            float(roh)
-            return QValidator.State.Acceptable, text, pos
-        except ValueError:
+        if not re.fullmatch(r"[0-9a-zA-Zπ+\-*/^().,\s]*", roh):
             return QValidator.State.Invalid, text, pos
+        try:
+            wert = zahl_aus_text(roh)
+        except ValueError:
+            return QValidator.State.Intermediate, text, pos  # vielleicht noch nicht fertig getippt
+        if not self.minimum() <= wert <= self.maximum():
+            return QValidator.State.Intermediate, text, pos
+        return QValidator.State.Acceptable, text, pos
+
+    def pi_modus(self, an: bool) -> None:
+        self.pi_anzeige = an
+        self.setSingleStep(math.pi / 2 if an else 1.0)
+        self.lineEdit().setText(self.textFromValue(self.value()))
 
 
 RUNDE_SCHRITTE = sorted({round(m * 10.0 ** e, 6) for e in range(-3, 5) for m in (1, 2, 2.5, 5)})
+PI_SCHRITTE = [m * math.pi for m in (1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 4, 5, 10, 20, 50)]
 
 
 class SchrittZahl(Zahl):
-    """Für Schrittweiten: die Pfeile springen durch runde Werte (… 0,5 · 1 · 2 · 2,5 · 5 · 10 …).
+    """Für Schrittweiten: die Pfeile springen durch runde Werte (… 0,5 · 1 · 2 · 2,5 · 5 · 10 …),
+    im π-Modus durch Vielfache von π (… π/4 · π/3 · π/2 · π · 2π …).
 
     Eintippen lässt sich jeder Wert. Mit `null_erlaubt` ist 0 der kleinste Wert (z. B. „keine“).
     """
 
-    def __init__(self, wert: float, null_erlaubt: bool = False, einheit: str = ""):
-        self.werte = ([0.0] if null_erlaubt else []) + RUNDE_SCHRITTE
-        super().__init__(wert, minimum=self.werte[0], maximum=self.werte[-1], einheit=einheit)
+    def __init__(self, wert: float, null_erlaubt: bool = False, einheit: str = "", pi_anzeige: bool = False):
+        self.null_erlaubt = null_erlaubt
+        self.werte = self._liste(pi_anzeige)
+        super().__init__(wert, minimum=0.0 if null_erlaubt else 0.0001, maximum=RUNDE_SCHRITTE[-1],
+                         einheit=einheit, pi_anzeige=pi_anzeige)
+
+    def _liste(self, pi: bool) -> list[float]:
+        return ([0.0] if self.null_erlaubt else []) + (PI_SCHRITTE if pi else RUNDE_SCHRITTE)
+
+    def pi_modus(self, an: bool) -> None:
+        self.werte = self._liste(an)
+        self.pi_anzeige = an
+        self.lineEdit().setText(self.textFromValue(self.value()))
 
     def stepBy(self, schritte: int) -> None:  # noqa: N802 (Qt-Name)
         aktuell = self.value()
@@ -90,19 +142,26 @@ class SchrittZahl(Zahl):
         return QAbstractSpinBox.StepEnabledFlag.StepUpEnabled | QAbstractSpinBox.StepEnabledFlag.StepDownEnabled
 
 
+def zahl_oder_pi(wert: float | None) -> str:
+    """Anzeige im Eingabefeld: Vielfache von π als „3π/2“, sonst Dezimalzahl mit Komma."""
+    if wert is None:
+        return ""
+    return (pi_kurz(wert) if wert else None) or zahl_anzeigen(wert, 6)
+
+
 class ZahlFeld(QLineEdit):
     """Freies Zahlenfeld: „1,5“, „pi/2“, „sqrt(2)“; leer = keine Angabe (None)."""
 
     wert_geaendert = Signal(object)
 
     def __init__(self, wert: float | None, leer_text: str = ""):
-        super().__init__("" if wert is None else zahl_anzeigen(wert, 6))
+        super().__init__(zahl_oder_pi(wert))
         self.setPlaceholderText(leer_text)
         self.textEdited.connect(self._pruefen)
 
     def wert(self) -> float | None:
         text = self.text().strip()
-        return None if not text else zahl_einlesen(text)
+        return None if not text else zahl_aus_text(text)
 
     def _pruefen(self) -> None:
         try:

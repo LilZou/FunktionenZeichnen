@@ -29,3 +29,23 @@ def qt_aufraeumen():
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
     gc.collect()
+
+
+# PySide6 kann auf manchen Systemen (z. B. GitHub-Linux mit Python 3.12) beim Beenden von Python
+# abstürzen, obwohl alle Tests bestanden haben. Deshalb nach den Tests sofort mit dem
+# Testergebnis beenden und die Aufräumphase von Python überspringen.
+_ergebnis = 0
+
+
+def pytest_sessionfinish(session, exitstatus):
+    global _ergebnis
+    _ergebnis = int(exitstatus)
+
+
+def pytest_unconfigure(config):
+    import sys
+
+    if "PySide6.QtWidgets" in sys.modules:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(_ergebnis)

@@ -218,3 +218,59 @@ def test_rueckgaengig_und_wiederholen(fenster):
     fenster.wiederholen()
     fenster.wiederholen()
     assert fenster.d.funktionen[0].term == "x^2" and fenster.geaendert
+
+
+def test_einheitskreis_und_pi_achse(fenster):
+    import math
+
+    from funktionen_zeichnen.gui.eigenschaften import (
+        KoordinatenFormular,
+        KreisFormular,
+        PunktFormular,
+        StreckeFormular,
+    )
+    from funktionen_zeichnen.gui.eingaben import SchrittZahl, Zahl
+
+    d = fenster.d
+    koord = fenster.findChild(KoordinatenFormular)
+    koord._pi_umschalten(d.x, True)
+    assert d.x.schritt == pytest.approx(math.pi / 2) and d.x.subschritt == pytest.approx(math.pi / 4)
+    schritt = next(f for f, a, n in koord.felder if a is d.x and n == "schritt")
+    assert schritt.text() == "π/2"
+    schritt.stepBy(1)
+    assert d.x.schritt == pytest.approx(math.pi)
+    feld = Zahl(0.0)
+    feld.lineEdit().setText("3pi/2")
+    feld.interpretText()
+    assert feld.value() == pytest.approx(3 * math.pi / 2)   # π nicht auf 3 Stellen gerundet
+
+    fenster.einheitskreis_hinzufuegen()
+    k = d.kreise[0]
+    assert isinstance(fenster.eigenschaften.widget(), KreisFormular)
+    assert d.x.skala_von == 0 and d.x.gitter_nur_in_skala
+    links = d.kreis_mitte(k)[0] - d._mm_x(d.kreis_radius_mm(k))
+    assert d.x.start <= links                                  # Kreis passt ganz hinein
+
+    fenster.strecke_hinzufuegen()
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, StreckeFormular)
+    s = d.strecken[0]
+    assert (s.art1, s.art2) == ("mitte", "kreis")
+    formular._art(1, "lot")
+    assert s.art1 == "lot"
+    formular._art(2, "lot")                                    # beide Lot geht nicht → bleibt
+    assert s.art2 == "kreis" and formular.fehler.isVisibleTo(formular)
+
+    fenster.punkt_hinzufuegen()
+    p = d.punkte[0]
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, PunktFormular)
+    formular.lage.setCurrentIndex(formular.lage.findData(k))
+    assert p.kreis is k and p.y is None
+    formular.lage.setCurrentIndex(0)                           # zurück zu frei: Lage bleibt
+    assert p.kreis is None and p.y == pytest.approx(d.kreis_punkt(k, p.winkel)[1], abs=1e-6)
+
+    from funktionen_zeichnen.gui.hauptfenster import _haengt_ab
+    assert _haengt_ab(s, k)
+    fenster.vorschau.jetzt_zeichnen()
+    assert isinstance(schritt, SchrittZahl)

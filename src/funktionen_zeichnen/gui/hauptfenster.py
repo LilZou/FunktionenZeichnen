@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import Achse, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel, _gerade_m_b
+from ..diagramm import Achse, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel, _gerade_m_b
 from .eigenschaften import KoordinatenFormular, formular_fuer
 from .vorschau import Vorschau, pruefe_groesse
 
@@ -62,6 +62,10 @@ def anzeige_name(e) -> str:
         return f"Steigungsdreieck an {e.funktion.id}"
     if isinstance(e, Winkel):
         return f"Winkel {lesbar(e.beschriftung) or e.id}"
+    if isinstance(e, Kreis):
+        return f"Kreis {e.id}"
+    if isinstance(e, Strecke):
+        return f"Strecke {e.id}"
     return str(e)
 
 
@@ -101,11 +105,20 @@ class Hauptfenster(QMainWindow):
         self.knopf_element = QToolButton(text="+ Element")
         self.knopf_element.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menue = QMenu(self.knopf_element)
-        for text, funktion in (("Punkt", self.punkt_hinzufuegen),
+        for eintrag in (("Punkt", self.punkt_hinzufuegen),
                                ("Steigungsdreieck", self.dreieck_hinzufuegen),
                                ("Schnittwinkel mit der x-Achse", self.steigungswinkel_hinzufuegen),
                                ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
-                               ("freier Winkel", self.freier_winkel_hinzufuegen)):
+                               ("freier Winkel", self.freier_winkel_hinzufuegen),
+                               None,
+                               ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen),
+                               ("Kreis", self.kreis_hinzufuegen),
+                               ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
+                               ("Strecke", self.strecke_hinzufuegen)):
+            if eintrag is None:
+                menue.addSeparator()
+                continue
+            text, funktion = eintrag
             menue.addAction(text, funktion)
         self.knopf_element.setMenu(menue)
         self.knopf_entfernen = QPushButton("Entfernen")
@@ -380,6 +393,33 @@ class Hauptfenster(QMainWindow):
         schritt = self.d.x.schritt
         self._neues_element(self.d.winkel(s, (s[0] + schritt, 0.0), (s[0] + schritt, self.d.y.schritt)))
 
+    def einheitskreis_hinzufuegen(self) -> None:
+        """Einheitskreis links der y-Achse; die x-Achse wird nach links verlängert (dort ohne Skala)."""
+        from .eigenschaften import platz_fuer_kreis
+        k = self.d.kreis(radius=1, links_an_y_achse=True)
+        platz_fuer_kreis(self.d, k)
+        self._neues_element(k)
+
+    def kreis_hinzufuegen(self) -> None:
+        mitte = (self._runde_stelle(0.5), round((self.d.y.start + self.d.y.ende) / 2 / self.d.y.schritt)
+                 * self.d.y.schritt)
+        self._neues_element(self.d.kreis(mitte, radius=self.d.y.schritt))
+
+    def kreiswinkel_hinzufuegen(self) -> None:
+        if not self.d.kreise:
+            self._hinweis("Bitte zuerst einen Kreis anlegen.")
+            return
+        self._neues_element(self.d.kreiswinkel(self.d.kreise[-1], 60, beschriftung="$\\alpha$"))
+
+    def strecke_hinzufuegen(self) -> None:
+        if self.d.kreise:  # am Kreis: Radius zum Punkt bei 60°
+            k = self.d.kreise[-1]
+            s = self.d.strecke(art1="mitte", kreis1=k, art2="kreis", kreis2=k, winkel2=60)
+        else:
+            x1, x2 = self._runde_stelle(0.3), self._runde_stelle(0.7)
+            s = self.d.strecke(punkt1=(x1, 0.0), punkt2=(x2, self.d.y.schritt))
+        self._neues_element(s)
+
     def _nach_ziehen(self) -> None:
         """Nach Drag & Drop: Reihenfolge der Liste ins Diagramm übernehmen."""
         neu = [self.liste.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.liste.count())]
@@ -539,11 +579,13 @@ class Hauptfenster(QMainWindow):
 
 def _haengt_ab(a, e) -> bool:
     if isinstance(a, Punkt):
-        return a.auf is e
+        return a.auf is e or a.kreis is e
     if isinstance(a, Steigungsdreieck):
         return a.funktion is e
     if isinstance(a, Winkel):
-        return any(g is e for g in a.geraden)
+        return any(g is e for g in a.geraden) or a.kreis is e
+    if isinstance(a, Strecke):
+        return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2"))
     return False
 
 
