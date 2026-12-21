@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from ..diagramm import FESTE_EBENEN, Diagramm, Funktion
 from ..term import term_einlesen
-from .eingaben import FEHLER_STIL, Aufklapper, FarbKnopf, Zahl, ZahlFeld, hinweis
+from .eingaben import FEHLER_STIL, Aufklapper, FarbKnopf, SchrittZahl, Zahl, ZahlFeld, hinweis
 
 
 class Formular(QWidget):
@@ -104,12 +104,14 @@ class KoordinatenFormular(Formular):
             raster.addWidget(QLabel(kopf), 0, spalte)
         for zeile, (name, achse) in enumerate((("x", d.x), ("y", d.y)), start=1):
             raster.addWidget(QLabel(f"<i>{name}</i>"), zeile, 0)
-            for spalte, attr in enumerate(("start", "ende", "schritt"), start=1):
-                minimum = 0.001 if attr == "schritt" else -1e6
-                feld = Zahl(getattr(achse, attr), minimum=minimum)
+            for spalte, attr in enumerate(("start", "ende"), start=1):
+                feld = Zahl(getattr(achse, attr))
                 feld.valueChanged.connect(lambda w, a=achse, n=attr: self._setze(a, n, w))
                 raster.addWidget(feld, zeile, spalte)
-            unter = Zahl(achse.subschritt or 0, minimum=0, schritt=0.1)
+            schritt = SchrittZahl(achse.schritt)
+            schritt.valueChanged.connect(lambda w, a=achse: self._setze(a, "schritt", w))
+            raster.addWidget(schritt, zeile, 3)
+            unter = SchrittZahl(achse.subschritt or 0, null_erlaubt=True)
             unter.setSpecialValueText("keine")
             unter.valueChanged.connect(lambda w, a=achse: self._setze(a, "subschritt", w or None))
             raster.addWidget(unter, zeile, 4)
@@ -181,7 +183,7 @@ class ZahlenFormular(Formular):
         self.schalter(a, "zahlen_hintergrund", "weiß hinterlegen")
         self.schalter(a, "null_beschriften", "„0“ am Ursprung")
         for name, achse in (("x", d.x), ("y", d.y)):
-            feld = Zahl(achse.beschriftung_schritt or 0, minimum=0, schritt=1)
+            feld = SchrittZahl(achse.beschriftung_schritt or 0, null_erlaubt=True)
             feld.setSpecialValueText("bei jedem Schritt")
             feld.valueChanged.connect(lambda w, a_=achse: self._setze(a_, "beschriftung_schritt", w or None))
             self.form.addRow(f"Zahlen alle ({name})", feld)

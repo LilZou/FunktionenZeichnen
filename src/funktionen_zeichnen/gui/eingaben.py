@@ -62,6 +62,34 @@ class Zahl(QDoubleSpinBox):
             return QValidator.State.Invalid, text, pos
 
 
+RUNDE_SCHRITTE = sorted({round(m * 10.0 ** e, 6) for e in range(-3, 5) for m in (1, 2, 2.5, 5)})
+
+
+class SchrittZahl(Zahl):
+    """Für Schrittweiten: die Pfeile springen durch runde Werte (… 0,5 · 1 · 2 · 2,5 · 5 · 10 …).
+
+    Eintippen lässt sich jeder Wert. Mit `null_erlaubt` ist 0 der kleinste Wert (z. B. „keine“).
+    """
+
+    def __init__(self, wert: float, null_erlaubt: bool = False, einheit: str = ""):
+        self.werte = ([0.0] if null_erlaubt else []) + RUNDE_SCHRITTE
+        super().__init__(wert, minimum=self.werte[0], maximum=self.werte[-1], einheit=einheit)
+
+    def stepBy(self, schritte: int) -> None:  # noqa: N802 (Qt-Name)
+        aktuell = self.value()
+        if schritte > 0:
+            groessere = [w for w in self.werte if w > aktuell + 1e-9]
+            ziel = groessere[min(schritte, len(groessere)) - 1] if groessere else aktuell
+        else:
+            kleinere = [w for w in self.werte if w < aktuell - 1e-9]
+            ziel = kleinere[max(-min(-schritte, len(kleinere)), -len(kleinere))] if kleinere else aktuell
+        self.setValue(ziel)
+
+    def stepEnabled(self):  # noqa: N802
+        from PySide6.QtWidgets import QAbstractSpinBox
+        return QAbstractSpinBox.StepEnabledFlag.StepUpEnabled | QAbstractSpinBox.StepEnabledFlag.StepDownEnabled
+
+
 class ZahlFeld(QLineEdit):
     """Freies Zahlenfeld: „1,5“, „pi/2“, „sqrt(2)“; leer = keine Angabe (None)."""
 

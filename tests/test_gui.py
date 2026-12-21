@@ -79,3 +79,23 @@ def test_zu_grosses_diagramm_meldet_fehler(fenster):
     fenster.vorschau.zeichnen(fenster.d)
     fenster.vorschau.jetzt_zeichnen()
     assert "groß" in fenster.vorschau.meldung.text()
+
+
+def test_schrittfeld_springt_durch_runde_werte(fenster):
+    from funktionen_zeichnen.gui.eingaben import SchrittZahl
+    feld = SchrittZahl(1)
+    werte = []
+    for _ in range(4):
+        feld.stepBy(-1)
+        werte.append(feld.value())
+    assert werte == [0.5, 0.25, 0.2, 0.1]
+    feld.setValue(0.7)                       # eingetippter Wert
+    feld.stepBy(1)
+    assert feld.value() == 1
+    feld.stepBy(2)
+    assert feld.value() == 2.5
+    unter = SchrittZahl(0.1, null_erlaubt=True)
+    unter.stepBy(-1)
+    assert unter.value() == 0.05
+    unter.stepBy(-100)                       # ganz nach unten: 0 (wird im Formular als „keine“ angezeigt)
+    assert unter.value() == 0

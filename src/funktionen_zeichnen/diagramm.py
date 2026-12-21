@@ -601,6 +601,8 @@ class Diagramm:
             if art is None:
                 continue
             yr = float(werte(np.array([xr]))[0])
+            if not self._im_bereich(xr, yr):
+                continue
             ax.plot([xr], [yr], marker="o", markersize=2.8 * f.staerke_pt,
                     markeredgewidth=f.staerke_pt * 0.8, markeredgecolor=farbe,
                     markerfacecolor=farbe if art == "voll" else "white", zorder=z + 2, clip_on=False)
@@ -608,7 +610,7 @@ class Diagramm:
         if f.beschriftung:
             xb = f.beschriftung_x if f.beschriftung_x is not None else von + 0.85 * (bis - von)
             yb = float(werte(np.array([xb]))[0])
-            if math.isfinite(yb):
+            if self._im_bereich(xb, yb):
                 ax.annotate(f.beschriftung, (xb, yb), xytext=(4, 4), textcoords="offset points",
                             color=farbe, ha="left", va="bottom", zorder=z + 3)
 
@@ -616,6 +618,8 @@ class Diagramm:
 
     def _punkt(self, ax, p: Punkt, z: float) -> None:
         y = p.y if p.y is not None else float(auswerter(p.auf.term)(np.array([p.x]))[0])
+        if not self._im_bereich(p.x, y):
+            return
         groesse = p.groesse_mm * 72 / 25.4  # mm → pt
         if p.stil == "kreuz":
             ax.plot([p.x], [y], marker="x", markersize=groesse * 1.6, markeredgewidth=1.2,
@@ -633,6 +637,13 @@ class Diagramm:
             text = f"${formel}$"
             self._text_neben(ax, p.x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2)
 
+    def _im_bereich(self, x: float, y: float, rand_mm: float = 1.0) -> bool:
+        """Liegt der Punkt im Zeichenbereich? Zusätze außerhalb werden nicht gezeichnet –
+        sonst würde das Bild riesig (alles außerhalb des Gitters zählt zur Bildgröße)."""
+        return (math.isfinite(x) and math.isfinite(y)
+                and self.x.start - self._mm_x(rand_mm) <= x <= self.x.ende + self._mm_x(rand_mm)
+                and self.y.start - self._mm_y(rand_mm) <= y <= self.y.ende + self._mm_y(rand_mm))
+
     def _text_neben(self, ax, x, y, text, position, farbe, z, abstand_mm=1.5, **extra) -> None:
         dx, dy = _RICHTUNG[position]
         ha = {-1: "right", 0: "center", 1: "left"}[dx]
@@ -644,6 +655,8 @@ class Diagramm:
         werte = auswerter(d.funktion.term)
         x1, x2 = d.x1, d.x2
         y1, y2 = (float(v) for v in werte(np.array([x1, x2])))
+        if not (self._im_bereich(x1, y1) and self._im_bereich(x2, y2)):
+            return
         farbe = d.farbe or self._farbe(d.funktion)
         ecke = (x2, y1) if d.form == "unten" else (x1, y2)
         ax.plot([x1, ecke[0], x2], [y1, ecke[1], y2], color=farbe, linewidth=d.staerke_pt,
@@ -672,6 +685,8 @@ class Diagramm:
         # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
         scheitel, punkt1, punkt2 = self.winkel_geometrie(w)
         sx, sy = scheitel
+        if not self._im_bereich(sx, sy):
+            return
         def papier(p):
             return np.array([(p[0] - sx) * self._mm_pro_x(), (p[1] - sy) * self._mm_pro_y()])
         a1 = math.atan2(*papier(punkt1)[::-1])

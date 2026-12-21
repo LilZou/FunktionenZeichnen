@@ -65,3 +65,21 @@ def test_ebenen_reihenfolge():
     d.nach_hinten(p)
     assert d.ebenen[0] is p
     assert d.funktionen == [g, f] and f.farbe != g.farbe  # Farbe bleibt beim Umsortieren
+
+
+def test_zusaetze_ausserhalb_vergroessern_das_bild_nicht():
+    import io
+
+    import matplotlib.image as mpimg
+
+    def hoehe(d):
+        return mpimg.imread(io.BytesIO(d.bild_bytes("png", dpi=50))).shape[0]
+
+    leer = Diagramm(x=Achse(-6, 5), y=Achse(-5, 5))
+    leer.funktion("x^2 + 1")
+    d = Diagramm(x=Achse(-6, 5), y=Achse(-5, 5))
+    f = d.funktion("x^2 + 1", rand_links="offen", beschriftung="$K_f$", beschriftung_x=-5)
+    d.punkt(4, auf=f, name="Q")                  # y = 17, weit oberhalb
+    d.steigungsdreieck(f, 3, 4)
+    d.winkel((0, 30), (1, 30), (0, 31))
+    assert hoehe(d) == hoehe(leer)
