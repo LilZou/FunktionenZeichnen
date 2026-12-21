@@ -1,0 +1,19 @@
+# Erzeugte Grafiken (Beispiele bei Bedarf gezielt mit git add -f aufnehmen)
+ausgabe/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+*.spec
+
+# Editor / Betriebssystem
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
