@@ -43,7 +43,7 @@ class Achse:
     start: float = -5
     ende: float = 5
     schritt: float = 1  # Abstand der Gitterlinien und Striche
-    beschriftung: str = "$x$"
+    beschriftung: str | None = None  # None = "$x$" bzw. "$y$"
     beschriftung_schritt: float | None = None  # Abstand der Zahlen; None = schritt
     subschritt: float | None = None  # feines Gitter; None = kein Subgitter
     cm_pro_schritt: float = 1.0  # gleich bei beiden Achsen → quadratisches Gitter
@@ -152,6 +152,30 @@ def raster(start: float, ende: float, schritt: float) -> list[float]:
     return [round(k * schritt, 10) for k in range(erster, letzter + 1)]
 
 
+FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
+
+# Standardreihenfolge neuer Elemente: Winkelbögen liegen hinter Achsen und Graphen, Punkte ganz oben
+_RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
+         Funktion: 4, Steigungsdreieck: 5, Punkt: 6}
+
+
+def _rang(e) -> int:
+    return _RANG[e] if isinstance(e, str) else _RANG[type(e)]
+
+
+def _ebenen_name(e) -> str:
+    if isinstance(e, str):
+        return {"gitter": "Gitter", "achsen": "Achsen", "zahlen": "Zahlen an den Achsen",
+                "achsentitel": "Achsenbeschriftung"}[e]
+    if isinstance(e, Funktion):
+        return f"Funktion {e.beschriftung or e.term}"
+    if isinstance(e, Punkt):
+        return f"Punkt {e.name or ''}".strip()
+    if isinstance(e, Steigungsdreieck):
+        return f"Steigungsdreieck an {e.funktion.beschriftung or e.funktion.term}"
+    return f"Winkel {e.beschriftung or ''}".strip()
+
+
 def _gerade_m_b(f: Funktion) -> tuple[float, float]:
     """Steigung und y-Achsenabschnitt einer Geraden (prüft, ob es wirklich eine ist)."""
     werte = auswerter(f.term)
@@ -172,19 +196,80 @@ class Diagramm:
         schrift: str = "serif",
     ):
         self.x = x or Achse()
-        self.y = y or Achse(beschriftung="$y$")
+        self.y = y or Achse()
+        if self.x.beschriftung is None:
+            self.x.beschriftung = "$x$"
+        if self.y.beschriftung is None:
+            self.y.beschriftung = "$y$"
         self.gitter = gitter or Gitter()
         self.achsen = achsen or AchsenStil()
         self.schrift = schrift
-        self.funktionen: list[Funktion] = []
-        self.punkte: list[Punkt] = []
-        self.dreiecke: list[Steigungsdreieck] = []
-        self.winkel_liste: list[Winkel] = []
+        # Zeichenreihenfolge von unten nach oben: feste Ebenen (Texte) und eigene Elemente (Objekte)
+        self.ebenen: list = list(FESTE_EBENEN)
+
+    # ------------------------------------------------------------------ Ebenen
+
+    @property
+    def funktionen(self) -> list[Funktion]:
+        return [e for e in self.ebenen if isinstance(e, Funktion)]
+
+    @property
+    def punkte(self) -> list[Punkt]:
+        return [e for e in self.ebenen if isinstance(e, Punkt)]
+
+    @property
+    def dreiecke(self) -> list[Steigungsdreieck]:
+        return [e for e in self.ebenen if isinstance(e, Steigungsdreieck)]
+
+    @property
+    def winkel_liste(self) -> list[Winkel]:
+        return [e for e in self.ebenen if isinstance(e, Winkel)]
+
+    def _index(self, element) -> int:
+        for i, e in enumerate(self.ebenen):
+            if e is element or (isinstance(element, str) and e == element):
+                return i
+        raise ValueError(f"{element!r} ist keine Ebene dieses Diagramms")
+
+    def _einfuegen(self, element) -> None:
+        """Neues Element an seine Standardstelle: über allen Ebenen mit gleichem oder kleinerem Rang."""
+        rang = _rang(element)
+        stelle = 0
+        for i, e in enumerate(self.ebenen):
+            if _rang(e) <= rang:
+                stelle = i + 1
+        self.ebenen.insert(stelle, element)
+
+    def nach_vorne(self, element) -> None:
+        """Ebene ganz nach oben (wird zuletzt gezeichnet). Element: Objekt oder z. B. "zahlen"."""
+        self.ebenen.append(self.ebenen.pop(self._index(element)))
+
+    def nach_hinten(self, element) -> None:
+        """Ebene ganz nach unten (wird zuerst gezeichnet)."""
+        self.ebenen.insert(0, self.ebenen.pop(self._index(element)))
+
+    def ueber(self, element, bezug) -> None:
+        """Ebene direkt über `bezug` legen."""
+        e = self.ebenen.pop(self._index(element))
+        self.ebenen.insert(self._index(bezug) + 1, e)
+
+    def unter(self, element, bezug) -> None:
+        """Ebene direkt unter `bezug` legen."""
+        e = self.ebenen.pop(self._index(element))
+        self.ebenen.insert(self._index(bezug), e)
+
+    def ebenen_uebersicht(self) -> list[str]:
+        """Lesbare Liste der Ebenen von oben nach unten (wie später in der GUI)."""
+        return [_ebenen_name(e) for e in reversed(self.ebenen)]
+
+    # ------------------------------------------------------------------ Elemente hinzufügen
 
     def funktion(self, term: str | Callable, **einstellungen) -> Funktion:
         """Fügt eine Funktion hinzu; Einstellungen wie bei der Klasse Funktion."""
         f = Funktion(term, **einstellungen)
-        self.funktionen.append(f)
+        if f.farbe is None:  # Farbe beim Hinzufügen festlegen, damit Umsortieren sie nicht ändert
+            f.farbe = FARBEN[len(self.funktionen) % len(FARBEN)]
+        self._einfuegen(f)
         return f
 
     def punkt(self, x: float, y: float | None = None, **einstellungen) -> Punkt:
@@ -192,19 +277,19 @@ class Diagramm:
         p = Punkt(x, y, **einstellungen)
         if p.y is None and p.auf is None:
             raise ValueError("Punkt braucht entweder y oder auf=<Funktion>")
-        self.punkte.append(p)
+        self._einfuegen(p)
         return p
 
     def steigungsdreieck(self, funktion: Funktion, x1: float, x2: float, **einstellungen) -> Steigungsdreieck:
         """Gestricheltes Steigungsdreieck zwischen den Graphpunkten bei x1 und x2."""
         d = Steigungsdreieck(funktion, x1, x2, **einstellungen)
-        self.dreiecke.append(d)
+        self._einfuegen(d)
         return d
 
     def winkel(self, scheitel, punkt1, punkt2, **einstellungen) -> Winkel:
         """Markiert den Winkel (kleiner als 180°) zwischen den Strahlen Scheitel→Punkt1 und Scheitel→Punkt2."""
         w = Winkel(tuple(scheitel), tuple(punkt1), tuple(punkt2), **einstellungen)
-        self.winkel_liste.append(w)
+        self._einfuegen(w)
         return w
 
     def steigungswinkel(self, gerade: Funktion, **einstellungen) -> Winkel:
@@ -274,31 +359,29 @@ class Diagramm:
         ax.set_ylim(self.y.start, self.y.ende)
         ax.set_axis_off()
 
-        self._gitter(ax)
-        self._achsen(ax)
-        for nummer, f in enumerate(self.funktionen):
-            self._graph(ax, f, self._farbe(f))
-        for d in self.dreiecke:
-            self._dreieck(ax, d)
-        for w in self.winkel_liste:
-            self._winkel(ax, w)
-        for p in self.punkte:
-            self._punkt(ax, p)
+        zeichner = {
+            "gitter": self._gitter, "achsen": self._achsen,
+            "zahlen": self._zahlen, "achsentitel": self._achsentitel,
+            Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
+        }
+        for nummer, e in enumerate(self.ebenen):
+            z = 10 * (nummer + 1)  # jede Ebene hat 10 Stufen Platz für ihre Teile
+            if isinstance(e, str):
+                zeichner[e](ax, z)
+            else:
+                zeichner[type(e)](ax, e, z)
         return fig
 
     def _farbe(self, f: Funktion) -> str:
-        if f.farbe:
-            return f.farbe
-        nummer = self.funktionen.index(f) if f in self.funktionen else 0
-        return FARBEN[nummer % len(FARBEN)]
+        return f.farbe or FARBEN[0]
 
-    def _gitter(self, ax) -> None:
+    def _gitter(self, ax, z: float) -> None:
         g = self.gitter
         ebenen = []
         if g.sub_anzeigen and self.x.subschritt and self.y.subschritt:
-            ebenen.append((self.x.subschritt, self.y.subschritt, g.sub_staerke_pt, g.sub_grau, 0.5))
+            ebenen.append((self.x.subschritt, self.y.subschritt, g.sub_staerke_pt, g.sub_grau, z))
         if g.anzeigen:
-            ebenen.append((self.x.schritt, self.y.schritt, g.staerke_pt, g.grau, 1.0))
+            ebenen.append((self.x.schritt, self.y.schritt, g.staerke_pt, g.grau, z + 1))
         for sx, sy, staerke, grau, z in ebenen:
             farbe = str(grau)
             ax.vlines(raster(self.x.start, self.x.ende, sx), self.y.start, self.y.ende,
@@ -312,19 +395,22 @@ class Diagramm:
         y0 = min(max(0.0, self.y.start), self.y.ende)  # y-Position der x-Achse
         return x0, y0
 
-    def _achsen(self, ax) -> None:
+    def _abstand_zahlen_mm(self) -> float:
+        return 1.2 + self.achsen.strich_mm / 2  # zwischen Achse und Zahl
+
+    def _achsen(self, ax, z: float) -> None:
         a = self.achsen
         x0, y0 = self._achsen_lage()
         x_spitze = self.x.ende + self._mm_x(a.ueberstand_mm)
         y_spitze = self.y.ende + self._mm_y(a.ueberstand_mm)
-        linie = dict(color=a.farbe, linewidth=a.staerke_pt, solid_capstyle="butt", clip_on=False, zorder=2)
+        linie = dict(color=a.farbe, linewidth=a.staerke_pt, solid_capstyle="butt", clip_on=False, zorder=z)
 
         # Bei gefüllter Spitze endet die Linie in der Spitze, damit dicke Linien nicht herausschauen
         kuerzung = a.pfeil.laenge_mm / 2 if a.pfeil.stil == "gefuellt" else 0
         ax.plot([self.x.start, x_spitze - self._mm_x(kuerzung)], [y0, y0], **linie)
         ax.plot([x0, x0], [self.y.start, y_spitze - self._mm_y(kuerzung)], **linie)
-        self._pfeilspitze(ax, (x_spitze, y0), "x")
-        self._pfeilspitze(ax, (x0, y_spitze), "y")
+        self._pfeilspitze(ax, (x_spitze, y0), "x", z)
+        self._pfeilspitze(ax, (x0, y_spitze), "y", z)
 
         # Skalenstriche
         s = a.strich_mm / 2
@@ -335,11 +421,13 @@ class Diagramm:
             if yt != y0:
                 ax.plot([x0 - self._mm_x(s), x0 + self._mm_x(s)], [yt, yt], **linie)
 
-        # Zahlen
+    def _zahlen(self, ax, z: float) -> None:
+        a = self.achsen
+        x0, y0 = self._achsen_lage()
         hintergrund = (dict(boxstyle="square,pad=0.08", facecolor="white", edgecolor="none")
                        if a.zahlen_hintergrund else None)
-        zahl = dict(color=a.farbe, zorder=2.5, clip_on=False, bbox=hintergrund)
-        abstand = 1.2 + s  # mm zwischen Achse und Zahl
+        zahl = dict(color=a.farbe, zorder=z, clip_on=False, bbox=hintergrund)
+        abstand = self._abstand_zahlen_mm()
         for xt in raster(self.x.start, self.x.ende, self.x.beschriftung_schritt or self.x.schritt):
             if xt != x0:
                 ax.text(xt, y0 - self._mm_y(abstand), zahl_text(xt), ha="center", va="top", **zahl)
@@ -349,17 +437,21 @@ class Diagramm:
         if a.null_beschriften and x0 == 0 and y0 == 0:
             ax.text(-self._mm_x(1.2), -self._mm_y(1.2), "0", ha="right", va="top", **zahl)
 
+    def _achsentitel(self, ax, z: float) -> None:
+        a = self.achsen
+        x0, y0 = self._achsen_lage()
+        abstand = self._abstand_zahlen_mm()
         # Achsenbeschriftungen bei den Pfeilspitzen: x unter dem Pfeil, y links vom Pfeil,
         # jeweils so weit außen, dass die letzte Zahl der Achse frei bleibt.
         pt_mm = 25.4 / 72 * a.schriftgroesse_pt
         letzte_x = zahl_text(raster(self.x.start, self.x.ende, self.x.beschriftung_schritt or self.x.schritt)[-1])
         x_frei = self.x.ende + self._mm_x(len(letzte_x) * 0.3 * pt_mm + 1.0)
         y_frei = self.y.ende + self._mm_y(0.35 * pt_mm + 1.0)
-        achsentext = dict(color=a.farbe, zorder=2.5, clip_on=False, fontsize=a.titel_schriftgroesse_pt)
+        achsentext = dict(color=a.farbe, zorder=z, clip_on=False, fontsize=a.titel_schriftgroesse_pt)
         ax.text(x_frei, y0 - self._mm_y(abstand), self.x.beschriftung, ha="left", va="top", **achsentext)
         ax.text(x0 - self._mm_x(abstand), y_frei, self.y.beschriftung, ha="right", va="bottom", **achsentext)
 
-    def _pfeilspitze(self, ax, spitze: tuple[float, float], richtung: str) -> None:
+    def _pfeilspitze(self, ax, spitze: tuple[float, float], richtung: str, z: float) -> None:
         p = self.achsen.pfeil
         if p.stil == "keine":
             return
@@ -373,13 +465,14 @@ class Diagramm:
         a = self.achsen
         if p.stil == "gefuellt":
             ax.add_patch(Polygon(ecken, closed=True, facecolor=a.farbe, edgecolor=a.farbe,
-                                 linewidth=a.staerke_pt * 0.5, joinstyle="miter", clip_on=False, zorder=2))
+                                 linewidth=a.staerke_pt * 0.5, joinstyle="miter", clip_on=False, zorder=z))
         else:
             xs, ys = zip(*ecken)
             ax.plot(xs, ys, color=a.farbe, linewidth=a.staerke_pt, solid_joinstyle="miter",
-                    solid_capstyle="butt", clip_on=False, zorder=2)
+                    solid_capstyle="butt", clip_on=False, zorder=z)
 
-    def _graph(self, ax, f: Funktion, farbe: str) -> None:
+    def _graph(self, ax, f: Funktion, z: float) -> None:
+        farbe = self._farbe(f)
         von = self.x.start if f.von is None else max(f.von, self.x.start)
         bis = self.x.ende if f.bis is None else min(f.bis, self.x.ende)
         if von >= bis:
@@ -393,12 +486,12 @@ class Diagramm:
         ys[1:][sprung] = np.nan
 
         ax.plot(xs, ys, color=farbe, linewidth=f.staerke_pt, linestyle=f.linienstil,
-                solid_capstyle="round", zorder=3)
+                solid_capstyle="round", zorder=z + 1)
 
         if f.polstellen_linie:
             for xp in polstellen(f.term, von, bis):
                 ax.plot([xp, xp], [self.y.start, self.y.ende], color=farbe, linewidth=0.8,
-                        linestyle=(0, (4, 3)), zorder=2.8)
+                        linestyle=(0, (4, 3)), zorder=z)
 
         for art, xr in ((f.rand_links, von), (f.rand_rechts, bis)):
             if art is None:
@@ -406,27 +499,27 @@ class Diagramm:
             yr = float(werte(np.array([xr]))[0])
             ax.plot([xr], [yr], marker="o", markersize=2.8 * f.staerke_pt,
                     markeredgewidth=f.staerke_pt * 0.8, markeredgecolor=farbe,
-                    markerfacecolor=farbe if art == "voll" else "white", zorder=3.5, clip_on=False)
+                    markerfacecolor=farbe if art == "voll" else "white", zorder=z + 2, clip_on=False)
 
         if f.beschriftung:
             xb = f.beschriftung_x if f.beschriftung_x is not None else von + 0.85 * (bis - von)
             yb = float(werte(np.array([xb]))[0])
             if math.isfinite(yb):
                 ax.annotate(f.beschriftung, (xb, yb), xytext=(4, 4), textcoords="offset points",
-                            color=farbe, ha="left", va="bottom", zorder=4)
+                            color=farbe, ha="left", va="bottom", zorder=z + 3)
 
     # ------------------------------------------------------------------ Zusätze
 
-    def _punkt(self, ax, p: Punkt) -> None:
+    def _punkt(self, ax, p: Punkt, z: float) -> None:
         y = p.y if p.y is not None else float(auswerter(p.auf.term)(np.array([p.x]))[0])
         groesse = p.groesse_mm * 72 / 25.4  # mm → pt
         if p.stil == "kreuz":
             ax.plot([p.x], [y], marker="x", markersize=groesse * 1.6, markeredgewidth=1.2,
-                    color=p.farbe, zorder=4, clip_on=False)
+                    color=p.farbe, zorder=z, clip_on=False)
         else:
             ax.plot([p.x], [y], marker="o", markersize=groesse, markeredgewidth=1.0,
                     markeredgecolor=p.farbe, markerfacecolor=p.farbe if p.stil == "voll" else "white",
-                    zorder=4, clip_on=False)
+                    zorder=z, clip_on=False)
         if p.name or p.koordinaten:
             formel = p.name or ""
             if p.koordinaten:
@@ -434,29 +527,29 @@ class Diagramm:
                     return zahl_text(v).replace("\u2212", "-").replace(",", "{,}")
                 formel += rf"\,({zahl(p.x)}\,|\,{zahl(y)})"
             text = f"${formel}$"
-            self._text_neben(ax, p.x, y, text, p.position, p.farbe, abstand_mm=1.2 + p.groesse_mm / 2)
+            self._text_neben(ax, p.x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2)
 
-    def _text_neben(self, ax, x, y, text, position, farbe, abstand_mm=1.5, **extra) -> None:
+    def _text_neben(self, ax, x, y, text, position, farbe, z, abstand_mm=1.5, **extra) -> None:
         dx, dy = _RICHTUNG[position]
         ha = {-1: "right", 0: "center", 1: "left"}[dx]
         va = {-1: "top", 0: "center", 1: "bottom"}[dy]
         ax.text(x + self._mm_x(dx * abstand_mm), y + self._mm_y(dy * abstand_mm), text,
-                ha=ha, va=va, color=farbe, zorder=4.5, clip_on=False, **extra)
+                ha=ha, va=va, color=farbe, zorder=z, clip_on=False, **extra)
 
-    def _dreieck(self, ax, d: Steigungsdreieck) -> None:
+    def _dreieck(self, ax, d: Steigungsdreieck, z: float) -> None:
         werte = auswerter(d.funktion.term)
         x1, x2 = d.x1, d.x2
         y1, y2 = (float(v) for v in werte(np.array([x1, x2])))
         farbe = d.farbe or self._farbe(d.funktion)
         ecke = (x2, y1) if d.form == "unten" else (x1, y2)
         ax.plot([x1, ecke[0], x2], [y1, ecke[1], y2], color=farbe, linewidth=d.staerke_pt,
-                linestyle=(0, (3, 2)), zorder=3.2, clip_on=False)
+                linestyle=(0, (3, 2)), zorder=z, clip_on=False)
 
         if d.rechter_winkel:
             self._winkel(ax, Winkel(ecke, (x1, y1) if d.form == "unten" else (x2, y2),
                                     (x2, y2) if d.form == "unten" else (x1, y1),
                                     beschriftung=None, radius_mm=4.0, farbe=farbe,
-                                    staerke_pt=0.7, fuellen=False))
+                                    staerke_pt=0.7, fuellen=False), z + 1)
 
         # Beschriftungen außen an den Katheten
         dx_wert, dy_wert = x2 - x1, y2 - y1
@@ -466,12 +559,12 @@ class Diagramm:
         innen_rechts = (x1 > x2) if d.form == "unten" else (x2 > x1)
         if d.beschriftung_dx:
             text = zahl_text(dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
-            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, 1.2)
+            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2)
         if d.beschriftung_dy:
             text = zahl_text(dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
-            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, 1.2)
+            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, z + 5, 1.2)
 
-    def _winkel(self, ax, w: Winkel) -> None:
+    def _winkel(self, ax, w: Winkel, z: float) -> None:
         # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
         sx, sy = w.scheitel
         def papier(p):
@@ -486,14 +579,14 @@ class Diagramm:
         bx = sx + self._mm_x(1) * r * np.cos(t)
         by = sy + self._mm_y(1) * r * np.sin(t)
         if w.fuellen:
-            ax.fill(np.r_[sx, bx], np.r_[sy, by], color=w.farbe, alpha=0.12, linewidth=0, zorder=3.1)
-        ax.plot(bx, by, color=w.farbe, linewidth=w.staerke_pt, zorder=3.3, clip_on=False)
+            ax.fill(np.r_[sx, bx], np.r_[sy, by], color=w.farbe, alpha=0.12, linewidth=0, zorder=z)
+        ax.plot(bx, by, color=w.farbe, linewidth=w.staerke_pt, zorder=z + 1, clip_on=False)
 
         mitte = a1 + spanne / 2
         grad = math.degrees(spanne)
         if abs(grad - 90) < 0.5:  # rechter Winkel: Punkt im Winkelfeld (deutsche Schreibweise)
             ax.plot([sx + self._mm_x(0.45 * r * math.cos(mitte))], [sy + self._mm_y(0.45 * r * math.sin(mitte))],
-                    marker="o", markersize=max(1.5, r * 0.35), color=w.farbe, zorder=3.4, clip_on=False)
+                    marker="o", markersize=max(1.5, r * 0.35), color=w.farbe, zorder=z + 2, clip_on=False)
         text = w.beschriftung or ""
         if w.gradzahl:
             text = (text + " = " if text else "") + zahl_text(round(grad, 1)) + "°"
@@ -501,7 +594,7 @@ class Diagramm:
             ra = r + 1.5 if w.gradzahl else 0.62 * r
             ax.text(sx + self._mm_x(ra * math.cos(mitte)), sy + self._mm_y(ra * math.sin(mitte)), text,
                     ha="center" if not w.gradzahl else ("left" if math.cos(mitte) >= 0 else "right"),
-                    va="center", color=w.farbe, zorder=4.5, clip_on=False)
+                    va="center", color=w.farbe, zorder=z + 3, clip_on=False)
 
     # ------------------------------------------------------------------ Speichern
 

@@ -43,3 +43,25 @@ def test_nur_geraden_fuer_winkel():
 def test_punkt_braucht_y_oder_funktion():
     with pytest.raises(ValueError):
         Diagramm().punkt(1)
+
+
+def test_standard_achsenbeschriftung():
+    d = Diagramm(x=Achse(0, 5), y=Achse(0, 40, schritt=10))
+    assert (d.x.beschriftung, d.y.beschriftung) == ("$x$", "$y$")
+
+
+def test_ebenen_reihenfolge():
+    d = Diagramm()
+    f = d.funktion("x^2")
+    g = d.funktion("x")
+    w = d.winkel((0, 0), (1, 0), (0, 1))
+    p = d.punkt(1, 1)
+    # Standard: Winkel hinter Achsen und Graphen, Punkte ganz oben, spätere Funktion über früherer
+    assert d.ebenen == ["gitter", w, "achsen", "zahlen", "achsentitel", f, g, p]
+    d.ueber(f, g)
+    assert d.ebenen.index("achsentitel") < d.ebenen.index(g) < d._index(f)
+    d.nach_vorne("zahlen")
+    assert d.ebenen[-1] == "zahlen"
+    d.nach_hinten(p)
+    assert d.ebenen[0] is p
+    assert d.funktionen == [g, f] and f.farbe != g.farbe  # Farbe bleibt beim Umsortieren

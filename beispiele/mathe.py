@@ -17,7 +17,14 @@ d.funktion("1/(x-1)", beschriftung="$K_h$", beschriftung_x=1.4, linienstil="--")
 for endung in ("pdf", "png"):
     print(d.speichern(AUSGABE / f"mathe.{endung}"))
 
-# Vergleich: dieselbe Zeichnung, Zahlen ohne weißen Hintergrund
+# Vergleich 1: dieselbe Zeichnung, Zahlen ohne weißen Hintergrund
 d.achsen = AchsenStil(zahlen_hintergrund=False)
 for endung in ("pdf", "png"):
     print(d.speichern(AUSGABE / f"mathe_ohne_hintergrund.{endung}"))
+
+# Vergleich 2: Zahlen (weiß hinterlegt) vor den Graphen
+d.achsen = AchsenStil()
+d.nach_vorne("zahlen")
+print("Ebenen von oben nach unten:", d.ebenen_uebersicht())
+for endung in ("pdf", "png"):
+    print(d.speichern(AUSGABE / f"mathe_zahlen_vorne.{endung}"))

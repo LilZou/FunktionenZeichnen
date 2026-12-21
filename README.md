@@ -62,6 +62,20 @@ d.winkel(scheitel, punkt1, punkt2)                 # beliebiger Winkel
 d.funktion("2x/(x^2-4)", polstellen_linie=True)    # senkrechte Asymptoten gestrichelt
 ```
 
+### Ebenen (was liegt oben?)
+
+Jedes Element ist eine eigene Ebene, dazu kommen die festen Ebenen `"gitter"`, `"achsen"`,
+`"zahlen"` und `"achsentitel"`. Standard (von unten nach oben): Gitter, Winkel, Achsen, Zahlen,
+Achsenbeschriftung, Funktionen (spätere über früheren), Steigungsdreiecke, Punkte.
+
+```python
+d.nach_vorne("zahlen")      # Zahlen vor die Graphen
+d.ueber(f, g)               # am Schnittpunkt soll f sichtbar sein
+d.unter(f, g)
+d.nach_hinten(f)
+d.ebenen_uebersicht()       # Liste von oben nach unten (Grundlage für Drag & Drop in der GUI)
+```
+
 Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (ohne Serifen).
 
 Terme in Schulschreibweise: `0.5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)` (Dezimalpunkt, kein Komma).
