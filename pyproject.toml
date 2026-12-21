@@ -1,0 +1,23 @@
+[project]
+name = "funktionen-zeichnen"
+version = "0.1.0"
+description = "Funktionsgraphen für den Mathe- und Physikunterricht zeichnen"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy",
+    "sympy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

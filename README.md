@@ -16,6 +16,44 @@ Ausführliche Anforderungen: siehe [ProjektInfo.txt](ProjektInfo.txt).
 - Abschnittsweise definierte Funktionen bzw. eigener Zeichenbereich je Funktion
 - Läuft unter Windows, Linux und macOS
 
+## Technik
+
+Python mit matplotlib (läuft unter Windows, Linux und macOS). Formeln in Beschriftungen
+werden mit der eingebauten Formeldarstellung von matplotlib gesetzt – eine LaTeX-Installation ist nicht nötig.
+
 ## Stand
 
-Projekt angelegt, Wahl der Programmiersprache/Technik steht noch aus.
+Zeichen-Kern fertig (Version 0.1): Diagramme werden per Python-Skript beschrieben und als
+PDF/SVG/PNG maßstabsgetreu gespeichert (1 Kästchen = `cm_pro_schritt` cm). Eine grafische Oberfläche folgt.
+
+## Starten (Entwicklung)
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"        # Windows: .venv\Scripts\pip install -e ".[dev]"
+.venv/bin/python beispiele/mathe.py      # Ergebnis landet in ausgabe/
+.venv/bin/python -m pytest               # automatische Tests
+```
+
+## Kurzbeispiel
+
+```python
+from funktionen_zeichnen import Achse, Diagramm
+
+d = Diagramm(
+    x=Achse(0, 10, schritt=1, subschritt=0.5, beschriftung="$t$ in s"),
+    y=Achse(0, 40, schritt=10, subschritt=5, beschriftung=r"$v$ in $\frac{\mathrm{m}}{\mathrm{s}}$"),
+)
+d.funktion("10x", von=0, bis=3, farbe="red")
+d.funktion("30", von=3, bis=7, farbe="red")
+d.speichern("ausgabe/vt-diagramm.pdf")
+```
+
+Terme in Schulschreibweise: `0.5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)` (Dezimalpunkt, kein Komma).
+
+## Aufbau
+
+- `src/funktionen_zeichnen/diagramm.py` – Koordinatensystem, Gitter, Achsen, Pfeile, Graphen, Speichern
+- `src/funktionen_zeichnen/term.py` – Funktionsterme einlesen und auswerten
+- `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion)
+- `tests/` – automatische Tests
