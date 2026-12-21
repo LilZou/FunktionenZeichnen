@@ -25,6 +25,7 @@ def fenster(tmp_path, monkeypatch):
     yield f
     f.geaendert = False
     f.close()
+    f.deleteLater()
     app.processEvents()
 
 
@@ -84,6 +85,7 @@ def test_zu_grosses_diagramm_meldet_fehler(fenster):
 def test_schrittfeld_springt_durch_runde_werte(fenster):
     from funktionen_zeichnen.gui.eingaben import SchrittZahl
     feld = SchrittZahl(1)
+    feld.setParent(fenster)                  # mit dem Fenster aufräumen (sonst Absturz beim Beenden)
     werte = []
     for _ in range(4):
         feld.stepBy(-1)
@@ -95,6 +97,7 @@ def test_schrittfeld_springt_durch_runde_werte(fenster):
     feld.stepBy(2)
     assert feld.value() == 2.5
     unter = SchrittZahl(0.1, null_erlaubt=True)
+    unter.setParent(fenster)
     unter.stepBy(-1)
     assert unter.value() == 0.05
     unter.stepBy(-100)                       # ganz nach unten: 0 (wird im Formular als „keine“ angezeigt)

@@ -33,7 +33,7 @@ jobs:
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest
+        run: python -X faulthandler -m pytest
 
   bauen:
     needs: tests
