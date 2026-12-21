@@ -53,3 +53,27 @@ def test_speichern(tmp_path):
     d.funktion("1/x", von=-2, bis=3)
     for endung in ("pdf", "png", "svg"):
         assert d.speichern(tmp_path / f"test.{endung}").stat().st_size > 0
+
+
+def test_abschneiden_am_rand():
+    from funktionen_zeichnen.diagramm import abschneiden
+    xs = np.array([0.0, 1, 2, 3, 4])
+    ys = np.array([0.0, 2, 4, 2, 0])          # steigt über den oberen Rand 3 und kommt zurück
+    ax_, ay_ = abschneiden(xs, ys, -1, 3)
+    assert np.nanmax(ay_) == 3                  # nichts ragt über den Rand
+    gueltig = ~np.isnan(ax_)
+    assert list(ax_[gueltig]) == pytest.approx([0, 1, 1.5, 2.5, 3, 4])
+    assert np.isnan(ay_).sum() == 1             # dazwischen genau eine Lücke
+
+
+def test_svg_ohne_kurven_ausserhalb(tmp_path):
+    import re
+    d = Diagramm(x=Achse(-4, 5), y=Achse(-3, 6))
+    d.funktion("x^2")
+    d.funktion("1/(x-1)")
+    text = d.speichern(tmp_path / "t.svg").read_text()
+    rahmen = re.search(r'<clipPath id="[^"]+">\s*<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', text)
+    y_oben, hoehe = float(rahmen.group(2)), float(rahmen.group(4))
+    for pfad in re.findall(r'<path d="([^"]+)"[^>]*clip-path=[^>]*style="[^"]*stroke-width: 1\.8', text):
+        for y in re.findall(r"[ML] [-\d.]+ ([-\d.]+)", pfad):
+            assert y_oben - 0.5 <= float(y) <= y_oben + hoehe + 0.5

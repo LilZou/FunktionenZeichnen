@@ -154,6 +154,52 @@ def zahl_text(wert: float) -> str:
     return text.replace("-", "\u2212").replace(".", ",")
 
 
+def abschneiden(xs: np.ndarray, ys: np.ndarray, unten: float, oben: float) -> tuple[np.ndarray, np.ndarray]:
+    """Kurve exakt am unteren/oberen Rand abschneiden (Schnittpunkte mit dem Rand werden eingefügt).
+
+    So ist die Grafik auch in Programmen richtig, die den SVG-Ausschneiderahmen (clipPath)
+    nicht beachten, z. B. Qt-basierte Bildbetrachter.
+    """
+    aus_x: list[float] = []
+    aus_y: list[float] = []
+
+    def luecke():
+        if aus_x and not math.isnan(aus_y[-1]):
+            aus_x.append(math.nan)
+            aus_y.append(math.nan)
+
+    vorher = None
+    for x, y in zip(xs.tolist(), ys.tolist()):
+        if not math.isfinite(y):
+            vorher = None
+            luecke()
+            continue
+        if vorher is None:
+            if unten <= y <= oben:
+                aus_x.append(x)
+                aus_y.append(y)
+            vorher = (x, y)
+            continue
+        x0, y0 = vorher
+        # Teil des Segments (Parameter t von 0 bis 1), der zwischen unten und oben liegt
+        if y == y0:
+            t0, t1 = (0.0, 1.0) if unten <= y <= oben else (1.0, 0.0)
+        else:
+            ta, tb = (unten - y0) / (y - y0), (oben - y0) / (y - y0)
+            t0, t1 = max(0.0, min(ta, tb)), min(1.0, max(ta, tb))
+        if t0 <= t1:
+            if t0 > 0:  # Kurve kommt von außen herein
+                luecke()
+                aus_x.append(x0 + t0 * (x - x0))
+                aus_y.append(y0 + t0 * (y - y0))
+            aus_x.append(x0 + t1 * (x - x0))
+            aus_y.append(y0 + t1 * (y - y0))
+            if t1 < 1:  # Kurve verlässt den Bereich
+                luecke()
+        vorher = (x, y)
+    return np.array(aus_x), np.array(aus_y)
+
+
 def raster(start: float, ende: float, schritt: float) -> list[float]:
     """Alle Vielfachen von schritt im Intervall [start, ende] (robust gegen Rundungsfehler)."""
     erster = math.ceil(start / schritt - 1e-9)
@@ -537,6 +583,7 @@ class Diagramm:
         sprung = np.abs(np.diff(ys)) > 2 * (self.y.ende - self.y.start)
         ys[1:][sprung] = np.nan
 
+        xs, ys = abschneiden(xs, ys, self.y.start, self.y.ende)
         ax.plot(xs, ys, color=farbe, linewidth=f.staerke_pt, linestyle=f.linienstil,
                 solid_capstyle="round", zorder=z + 1)
 
