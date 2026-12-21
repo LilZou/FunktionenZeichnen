@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QLocale, QMimeData, QSettings, Qt
+from PySide6.QtCore import QByteArray, QLocale, QMimeData, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,18 +15,21 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QAbstractItemView,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
     QSplitter,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..datei import DateiFehler, laden, speichern_toml
-from ..diagramm import Achse, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel
+from ..diagramm import Achse, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel, _gerade_m_b
 from .eigenschaften import KoordinatenFormular, formular_fuer
 from .vorschau import Vorschau, pruefe_groesse
 
@@ -52,7 +55,7 @@ def anzeige_name(e) -> str:
     if isinstance(e, Funktion):
         return f"{e.id}(x) = {e.term}"
     if isinstance(e, Punkt):
-        return f"Punkt {e.id}"
+        return f"Punkt {lesbar(e.name) or e.id}"
     if isinstance(e, Steigungsdreieck):
         return f"Steigungsdreieck an {e.funktion.id}"
     if isinstance(e, Winkel):
@@ -78,9 +81,22 @@ class Hauptfenster(QMainWindow):
         self.koordinaten_platz = QVBoxLayout()
         self.liste = QListWidget()
         self.liste.currentRowChanged.connect(self._auswahl_geaendert)
+        self.liste.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.liste.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.liste.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._nach_ziehen))
         knoepfe = QHBoxLayout()
         self.knopf_funktion = QPushButton("+ Funktion")
         self.knopf_funktion.clicked.connect(self.funktion_hinzufuegen)
+        self.knopf_element = QToolButton(text="+ Element")
+        self.knopf_element.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menue = QMenu(self.knopf_element)
+        for text, funktion in (("Punkt", self.punkt_hinzufuegen),
+                               ("Steigungsdreieck", self.dreieck_hinzufuegen),
+                               ("Schnittwinkel mit der x-Achse", self.steigungswinkel_hinzufuegen),
+                               ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
+                               ("freier Winkel", self.freier_winkel_hinzufuegen)):
+            menue.addAction(text, funktion)
+        self.knopf_element.setMenu(menue)
         self.knopf_entfernen = QPushButton("Entfernen")
         self.knopf_entfernen.clicked.connect(self.entfernen)
         self.knopf_hoch = QPushButton("▲")
@@ -89,7 +105,7 @@ class Hauptfenster(QMainWindow):
         self.knopf_runter = QPushButton("▼")
         self.knopf_runter.setToolTip("Ebene weiter nach hinten")
         self.knopf_runter.clicked.connect(lambda: self._verschieben(-1))
-        for k in (self.knopf_funktion, self.knopf_entfernen):
+        for k in (self.knopf_funktion, self.knopf_element, self.knopf_entfernen):
             knoepfe.addWidget(k)
         knoepfe.addStretch()
         for k in (self.knopf_hoch, self.knopf_runter):
@@ -99,7 +115,7 @@ class Hauptfenster(QMainWindow):
         ebenen = QWidget()
         ebenen_layout = QVBoxLayout(ebenen)
         ebenen_layout.setContentsMargins(0, 0, 0, 0)
-        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne)"))
+        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne, mit der Maus verschiebbar)"))
         ebenen_layout.addWidget(self.liste)
         ebenen_layout.addLayout(knoepfe)
 
@@ -174,6 +190,7 @@ class Hauptfenster(QMainWindow):
         zeile_auswahl = 0
         for zeile, e in enumerate(reversed(self.d.ebenen)):
             item = QListWidgetItem(anzeige_name(e))
+            item.setData(Qt.ItemDataRole.UserRole, e)
             if isinstance(e, str):
                 item.setForeground(Qt.GlobalColor.darkGray)
             self.liste.addItem(item)
@@ -217,6 +234,85 @@ class Hauptfenster(QMainWindow):
         if hasattr(formular, "term"):
             formular.term.setFocus()
             formular.term.selectAll()
+
+    def _neues_element(self, element) -> None:
+        self._liste_fuellen(auswahl=element)
+        self._etwas_geaendert()
+
+    def _hinweis(self, text: str) -> None:
+        QMessageBox.information(self, PROGRAMM, text)
+
+    def _geraden(self) -> list[Funktion]:
+        ergebnis = []
+        for f in self.d.funktionen:
+            try:
+                _gerade_m_b(f)
+            except (ValueError, TypeError):
+                continue
+            ergebnis.append(f)
+        return ergebnis
+
+    def _runde_stelle(self, anteil: float) -> float:
+        """Eine Stelle auf dem x-Raster bei `anteil` des sichtbaren Bereichs."""
+        x = self.d.x
+        return round((x.start + anteil * (x.ende - x.start)) / x.schritt) * x.schritt
+
+    def punkt_hinzufuegen(self) -> None:
+        funktionen = self.d.funktionen
+        x = self._runde_stelle(0.6)
+        if funktionen:
+            p = self.d.punkt(x, auf=funktionen[-1], name=self._freier_punktname())
+        else:
+            p = self.d.punkt(x, self.d.y.schritt, name=self._freier_punktname())
+        self._neues_element(p)
+
+    def _freier_punktname(self) -> str | None:
+        vergeben = {e.name for e in self.d.punkte} | {e.id for e in self.d.ebenen if not isinstance(e, str)}
+        return next((n for n in "PQRSTUVABCDE" if n not in vergeben), None)
+
+    def dreieck_hinzufuegen(self) -> None:
+        funktionen = self.d.funktionen
+        if not funktionen:
+            self._hinweis("Bitte zuerst eine Funktion anlegen – das Steigungsdreieck sitzt an ihrem Graphen.")
+            return
+        x1 = self._runde_stelle(0.6)
+        self._neues_element(self.d.steigungsdreieck(funktionen[-1], x1, x1 + self.d.x.schritt))
+
+    def steigungswinkel_hinzufuegen(self) -> None:
+        for g in reversed(self._geraden()):
+            try:
+                self._neues_element(self.d.steigungswinkel(g))
+                return
+            except ValueError:
+                continue
+        self._hinweis("Dafür wird eine Gerade gebraucht, die nicht waagrecht ist (z. B. 0,5x + 1).")
+
+    def schnittwinkel_hinzufuegen(self) -> None:
+        geraden = self._geraden()
+        for i, g in enumerate(geraden):
+            for h in geraden[i + 1:]:
+                try:
+                    self._neues_element(self.d.schnittwinkel(g, h, beschriftung="$\\gamma$"))
+                    return
+                except ValueError:
+                    continue
+        self._hinweis("Dafür werden zwei Geraden gebraucht, die sich schneiden.")
+
+    def freier_winkel_hinzufuegen(self) -> None:
+        s = (self._runde_stelle(0.5), 0.0)
+        schritt = self.d.x.schritt
+        self._neues_element(self.d.winkel(s, (s[0] + schritt, 0.0), (s[0] + schritt, self.d.y.schritt)))
+
+    def _nach_ziehen(self) -> None:
+        """Nach Drag & Drop: Reihenfolge der Liste ins Diagramm übernehmen."""
+        neu = [self.liste.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.liste.count())]
+        neu.reverse()
+        if len(neu) != len(self.d.ebenen):
+            return
+        self.d.ebenen = neu
+        auswahl = self._element(self.liste.currentRow())
+        self._liste_fuellen(auswahl=auswahl)
+        self._etwas_geaendert()
 
     def entfernen(self) -> None:
         e = self._element(self.liste.currentRow())

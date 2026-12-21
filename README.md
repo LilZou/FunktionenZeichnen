@@ -34,11 +34,10 @@ Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerd
 .venv/bin/funktionen-zeichnen beispiele/geraden.toml
 ```
 
-Links: Koordinatensystem, Ebenenliste (oben = vorne, ▲ ▼ zum Umsortieren) und die Eigenschaften
-der gewählten Ebene; rechts die Live-Vorschau. **Exportieren** speichert SVG (Standard), PDF oder PNG,
+Links: Koordinatensystem, Ebenenliste (oben = vorne; mit der Maus ziehen oder ▲ ▼) und die
+Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. „+ Funktion“ und „+ Element“ (Punkt,
+Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel). **Exportieren** speichert SVG (Standard), PDF oder PNG,
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
-Punkte, Steigungsdreiecke und Winkel werden angezeigt und gespeichert; ihre Bearbeitung in der
-Oberfläche folgt im nächsten Schritt.
 
 ## Diagramm-Dateien (TOML)
 

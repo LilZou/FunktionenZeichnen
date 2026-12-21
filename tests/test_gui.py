@@ -99,3 +99,64 @@ def test_schrittfeld_springt_durch_runde_werte(fenster):
     assert unter.value() == 0.05
     unter.stepBy(-100)                       # ganz nach unten: 0 (wird im Formular als „keine“ angezeigt)
     assert unter.value() == 0
+
+
+def test_elemente_hinzufuegen_und_bearbeiten(fenster):
+    from unittest import mock
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from funktionen_zeichnen.gui.eigenschaften import DreieckFormular, PunktFormular, WinkelFormular
+
+    with mock.patch.object(QMessageBox, "information") as hinweis:
+        fenster.dreieck_hinzufuegen()              # ohne Funktion: Hinweis statt Absturz
+        assert hinweis.called
+    fenster.funktion_hinzufuegen()
+    f = fenster.d.funktionen[0]
+    f.term = "0,5x + 1"
+    fenster.funktion_hinzufuegen()
+    g = fenster.d.funktionen[1]
+    g.term = "-x + 4"
+
+    fenster.punkt_hinzufuegen()
+    assert isinstance(fenster.eigenschaften.widget(), PunktFormular)
+    p = fenster.d.punkte[0]
+    assert p.name == "P" and p.auf is g
+    formular = fenster.eigenschaften.widget()
+    formular.lage.setCurrentIndex(0)               # „frei“: y wird aus der Funktion übernommen
+    assert p.auf is None and p.y == pytest.approx(-p.x + 4)
+
+    fenster.dreieck_hinzufuegen()
+    assert isinstance(fenster.eigenschaften.widget(), DreieckFormular)
+    fenster.steigungswinkel_hinzufuegen()
+    fenster.schnittwinkel_hinzufuegen()
+    fenster.freier_winkel_hinzufuegen()
+    assert len(fenster.d.winkel_liste) == 3 and len(fenster.d.dreiecke) == 1
+
+    # Winkel: Wechsel auf eine Nicht-Gerade wird abgelehnt
+    fenster.funktion_hinzufuegen()
+    fenster.d.funktionen[2].term = "x^2"
+    w = next(w for w in fenster.d.winkel_liste if w.art == "steigung")
+    fenster._liste_fuellen(auswahl=w)
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, WinkelFormular)
+    from PySide6.QtWidgets import QComboBox
+    auswahl = formular.findChild(QComboBox)
+    auswahl.setCurrentIndex(2)                     # die Parabel
+    assert w.geraden[0] is not fenster.d.funktionen[2]
+    assert "keine Gerade" in formular.fehler.text()
+
+    fenster.vorschau.jetzt_zeichnen()
+    assert not fenster.vorschau.meldung.text().startswith("Vorschau nicht möglich")
+
+
+def test_ziehen_uebernimmt_reihenfolge(fenster):
+    fenster.funktion_hinzufuegen()
+    fenster.funktion_hinzufuegen()
+    f, g = fenster.d.funktionen
+    # „Ziehen“ nachstellen: oberstes Element (g) ans Ende der Liste verschieben
+    item = fenster.liste.takeItem(0)
+    fenster.liste.addItem(item)
+    fenster._nach_ziehen()
+    assert fenster.d.ebenen[0] is g
+    assert fenster.d.funktionen == [g, f]
