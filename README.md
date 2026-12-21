@@ -49,11 +49,26 @@ d.funktion("30", von=3, bis=7, farbe="red")
 d.speichern("ausgabe/vt-diagramm.pdf")
 ```
 
+Weitere Elemente (siehe `beispiele/geraden.py` und `beispiele/polstellen.py`):
+
+```python
+g = d.funktion("0.5x + 1", beschriftung="$g$")
+d.punkt(2, auf=g, name="S", koordinaten=True)      # Punkt S(2|2) auf g
+d.punkt(0, 1, name="P", stil="offen")              # freier Punkt
+d.steigungsdreieck(g, 4, 6)                        # gestrichelt, mit rechtem Winkel (Punkt)
+d.steigungswinkel(g, beschriftung=r"$\alpha$")     # Schnittwinkel mit der x-Achse
+d.schnittwinkel(g, h, beschriftung=r"$\gamma$")    # spitzer Winkel zwischen zwei Geraden
+d.winkel(scheitel, punkt1, punkt2)                 # beliebiger Winkel
+d.funktion("2x/(x^2-4)", polstellen_linie=True)    # senkrechte Asymptoten gestrichelt
+```
+
+Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (ohne Serifen).
+
 Terme in Schulschreibweise: `0.5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)` (Dezimalpunkt, kein Komma).
 
 ## Aufbau
 
 - `src/funktionen_zeichnen/diagramm.py` – Koordinatensystem, Gitter, Achsen, Pfeile, Graphen, Speichern
 - `src/funktionen_zeichnen/term.py` – Funktionsterme einlesen und auswerten
-- `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion)
+- `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen)
 - `tests/` – automatische Tests

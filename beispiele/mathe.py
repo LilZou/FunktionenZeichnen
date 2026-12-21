@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from funktionen_zeichnen import Achse, Diagramm
+from funktionen_zeichnen import Achse, AchsenStil, Diagramm
 
 AUSGABE = Path(__file__).resolve().parent.parent / "ausgabe"
 
@@ -16,3 +16,8 @@ d.funktion("1/(x-1)", beschriftung="$K_h$", beschriftung_x=1.4, linienstil="--")
 
 for endung in ("pdf", "png"):
     print(d.speichern(AUSGABE / f"mathe.{endung}"))
+
+# Vergleich: dieselbe Zeichnung, Zahlen ohne weißen Hintergrund
+d.achsen = AchsenStil(zahlen_hintergrund=False)
+for endung in ("pdf", "png"):
+    print(d.speichern(AUSGABE / f"mathe_ohne_hintergrund.{endung}"))

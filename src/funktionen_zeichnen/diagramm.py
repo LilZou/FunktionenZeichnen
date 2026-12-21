@@ -17,7 +17,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 
-from .term import auswerter
+from .term import auswerter, polstellen
 
 CM = 1 / 2.54  # Zoll pro cm
 RAND_CM = 2.5  # Platz um den Zeichenbereich für Pfeile und Beschriftungen (wird beim Speichern abgeschnitten)
@@ -66,7 +66,8 @@ class AchsenStil:
     pfeil: Pfeil = field(default_factory=Pfeil)
     ueberstand_mm: float = 5.0  # wie weit die Achse über den Zeichenbereich hinausragt
     strich_mm: float = 1.5  # Länge der Skalenstriche (mittig auf der Achse)
-    schriftgroesse_pt: float = 11
+    schriftgroesse_pt: float = 11  # Zahlen an den Achsen
+    titel_schriftgroesse_pt: float = 14  # Achsenbeschriftungen wie x, y, „t in s“
     null_beschriften: bool = True  # eine „0“ unten links am Ursprung
     zahlen_hintergrund: bool = True  # Zahlen weiß hinterlegen, damit Gitter/Graph sie nicht stören
 
@@ -83,7 +84,56 @@ class Funktion:
     beschriftung_x: float | None = None  # an welcher Stelle die Beschriftung steht
     rand_links: Literal["voll", "offen"] | None = None  # Randpunkt bei abschnittsweisen Funktionen
     rand_rechts: Literal["voll", "offen"] | None = None
+    polstellen_linie: bool = False  # senkrechte Asymptoten dünn gestrichelt einzeichnen
     punkte: int = 2000
+
+
+Position = Literal["oben", "unten", "links", "rechts",
+                   "oben rechts", "oben links", "unten rechts", "unten links"]
+
+_RICHTUNG = {
+    "oben": (0, 1), "unten": (0, -1), "links": (-1, 0), "rechts": (1, 0),
+    "oben rechts": (1, 1), "oben links": (-1, 1), "unten rechts": (1, -1), "unten links": (-1, -1),
+}
+
+
+@dataclass
+class Punkt:
+    x: float
+    y: float | None = None  # None = Punkt liegt auf der Funktion `auf`
+    auf: Funktion | None = None
+    name: str | None = None  # z. B. "P" oder "S_1" (wird kursiv gesetzt)
+    koordinaten: bool = False  # „(2 | 3)“ hinter den Namen schreiben
+    position: Position = "oben rechts"  # wo die Beschriftung steht
+    stil: Literal["voll", "offen", "kreuz"] = "voll"
+    farbe: str = "black"
+    groesse_mm: float = 1.6
+
+
+@dataclass
+class Steigungsdreieck:
+    funktion: Funktion
+    x1: float
+    x2: float
+    form: Literal["unten", "oben"] = "unten"  # unten: erst waagrecht, dann senkrecht
+    beschriftung_dx: str | None = "auto"  # "auto" = Zahlenwert, None = keine, sonst eigener Text
+    beschriftung_dy: str | None = "auto"
+    farbe: str | None = None  # None = Farbe der Funktion
+    staerke_pt: float = 1.0
+    rechter_winkel: bool = True
+
+
+@dataclass
+class Winkel:
+    scheitel: tuple[float, float]
+    punkt1: tuple[float, float]  # je ein Punkt auf den beiden Schenkeln
+    punkt2: tuple[float, float]
+    beschriftung: str | None = r"$\alpha$"
+    radius_mm: float = 9.0
+    farbe: str = "black"
+    staerke_pt: float = 0.8
+    fuellen: bool = True  # Winkelfeld leicht einfärben
+    gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
 
 
 def zahl_text(wert: float) -> str:
@@ -102,6 +152,16 @@ def raster(start: float, ende: float, schritt: float) -> list[float]:
     return [round(k * schritt, 10) for k in range(erster, letzter + 1)]
 
 
+def _gerade_m_b(f: Funktion) -> tuple[float, float]:
+    """Steigung und y-Achsenabschnitt einer Geraden (prüft, ob es wirklich eine ist)."""
+    werte = auswerter(f.term)
+    y0, y1, y2 = (float(v) for v in werte(np.array([0.0, 1.0, 2.0])))
+    m, b = y1 - y0, y0
+    if not math.isclose(y2, b + 2 * m, rel_tol=1e-9, abs_tol=1e-9):
+        raise ValueError(f"{f.term!r} ist keine Gerade")
+    return m, b
+
+
 class Diagramm:
     def __init__(
         self,
@@ -117,6 +177,9 @@ class Diagramm:
         self.achsen = achsen or AchsenStil()
         self.schrift = schrift
         self.funktionen: list[Funktion] = []
+        self.punkte: list[Punkt] = []
+        self.dreiecke: list[Steigungsdreieck] = []
+        self.winkel_liste: list[Winkel] = []
 
     def funktion(self, term: str | Callable, **einstellungen) -> Funktion:
         """Fügt eine Funktion hinzu; Einstellungen wie bei der Klasse Funktion."""
@@ -124,7 +187,55 @@ class Diagramm:
         self.funktionen.append(f)
         return f
 
+    def punkt(self, x: float, y: float | None = None, **einstellungen) -> Punkt:
+        """Setzt einen Punkt; ohne y muss `auf=<Funktion>` angegeben werden."""
+        p = Punkt(x, y, **einstellungen)
+        if p.y is None and p.auf is None:
+            raise ValueError("Punkt braucht entweder y oder auf=<Funktion>")
+        self.punkte.append(p)
+        return p
+
+    def steigungsdreieck(self, funktion: Funktion, x1: float, x2: float, **einstellungen) -> Steigungsdreieck:
+        """Gestricheltes Steigungsdreieck zwischen den Graphpunkten bei x1 und x2."""
+        d = Steigungsdreieck(funktion, x1, x2, **einstellungen)
+        self.dreiecke.append(d)
+        return d
+
+    def winkel(self, scheitel, punkt1, punkt2, **einstellungen) -> Winkel:
+        """Markiert den Winkel (kleiner als 180°) zwischen den Strahlen Scheitel→Punkt1 und Scheitel→Punkt2."""
+        w = Winkel(tuple(scheitel), tuple(punkt1), tuple(punkt2), **einstellungen)
+        self.winkel_liste.append(w)
+        return w
+
+    def steigungswinkel(self, gerade: Funktion, **einstellungen) -> Winkel:
+        """Schnittwinkel einer Geraden mit der x-Achse (von der positiven x-Richtung aus gemessen)."""
+        m, b = _gerade_m_b(gerade)
+        if abs(m) < 1e-12:
+            raise ValueError("Die Gerade ist parallel zur x-Achse")
+        x0 = -b / m
+        nach_oben = (x0 + 1, m) if m > 0 else (x0 - 1, -m)
+        return self.winkel((x0, 0), (x0 + 1, 0), nach_oben, **einstellungen)
+
+    def schnittwinkel(self, g1: Funktion, g2: Funktion, **einstellungen) -> Winkel:
+        """Spitzer Schnittwinkel zweier Geraden im Schnittpunkt."""
+        m1, b1 = _gerade_m_b(g1)
+        m2, b2 = _gerade_m_b(g2)
+        if abs(m1 - m2) < 1e-12:
+            raise ValueError("Die Geraden sind parallel")
+        xs = (b2 - b1) / (m1 - m2)
+        ys = m1 * xs + b1
+        r1 = np.array([1.0, m1]) * [self._mm_pro_x(), self._mm_pro_y()]
+        r2 = np.array([1.0, m2]) * [self._mm_pro_x(), self._mm_pro_y()]
+        vz = 1 if r1 @ r2 > 0 else -1  # Richtung so wählen, dass der Winkel spitz ist (auf dem Papier)
+        return self.winkel((xs, ys), (xs + 1, ys + m1), (xs + vz, ys + vz * m2), **einstellungen)
+
     # ------------------------------------------------------------------ Maßstab
+
+    def _mm_pro_x(self) -> float:
+        return self.x.cm_pro_schritt * 10 / self.x.schritt
+
+    def _mm_pro_y(self) -> float:
+        return self.y.cm_pro_schritt * 10 / self.y.schritt
 
     def _mm_x(self, mm: float) -> float:
         """mm auf dem Papier → Einheiten auf der x-Achse."""
@@ -166,8 +277,20 @@ class Diagramm:
         self._gitter(ax)
         self._achsen(ax)
         for nummer, f in enumerate(self.funktionen):
-            self._graph(ax, f, f.farbe or FARBEN[nummer % len(FARBEN)])
+            self._graph(ax, f, self._farbe(f))
+        for d in self.dreiecke:
+            self._dreieck(ax, d)
+        for w in self.winkel_liste:
+            self._winkel(ax, w)
+        for p in self.punkte:
+            self._punkt(ax, p)
         return fig
+
+    def _farbe(self, f: Funktion) -> str:
+        if f.farbe:
+            return f.farbe
+        nummer = self.funktionen.index(f) if f in self.funktionen else 0
+        return FARBEN[nummer % len(FARBEN)]
 
     def _gitter(self, ax) -> None:
         g = self.gitter
@@ -232,7 +355,7 @@ class Diagramm:
         letzte_x = zahl_text(raster(self.x.start, self.x.ende, self.x.beschriftung_schritt or self.x.schritt)[-1])
         x_frei = self.x.ende + self._mm_x(len(letzte_x) * 0.3 * pt_mm + 1.0)
         y_frei = self.y.ende + self._mm_y(0.35 * pt_mm + 1.0)
-        achsentext = dict(color=a.farbe, zorder=2.5, clip_on=False)
+        achsentext = dict(color=a.farbe, zorder=2.5, clip_on=False, fontsize=a.titel_schriftgroesse_pt)
         ax.text(x_frei, y0 - self._mm_y(abstand), self.x.beschriftung, ha="left", va="top", **achsentext)
         ax.text(x0 - self._mm_x(abstand), y_frei, self.y.beschriftung, ha="right", va="bottom", **achsentext)
 
@@ -272,6 +395,11 @@ class Diagramm:
         ax.plot(xs, ys, color=farbe, linewidth=f.staerke_pt, linestyle=f.linienstil,
                 solid_capstyle="round", zorder=3)
 
+        if f.polstellen_linie:
+            for xp in polstellen(f.term, von, bis):
+                ax.plot([xp, xp], [self.y.start, self.y.ende], color=farbe, linewidth=0.8,
+                        linestyle=(0, (4, 3)), zorder=2.8)
+
         for art, xr in ((f.rand_links, von), (f.rand_rechts, bis)):
             if art is None:
                 continue
@@ -286,6 +414,94 @@ class Diagramm:
             if math.isfinite(yb):
                 ax.annotate(f.beschriftung, (xb, yb), xytext=(4, 4), textcoords="offset points",
                             color=farbe, ha="left", va="bottom", zorder=4)
+
+    # ------------------------------------------------------------------ Zusätze
+
+    def _punkt(self, ax, p: Punkt) -> None:
+        y = p.y if p.y is not None else float(auswerter(p.auf.term)(np.array([p.x]))[0])
+        groesse = p.groesse_mm * 72 / 25.4  # mm → pt
+        if p.stil == "kreuz":
+            ax.plot([p.x], [y], marker="x", markersize=groesse * 1.6, markeredgewidth=1.2,
+                    color=p.farbe, zorder=4, clip_on=False)
+        else:
+            ax.plot([p.x], [y], marker="o", markersize=groesse, markeredgewidth=1.0,
+                    markeredgecolor=p.farbe, markerfacecolor=p.farbe if p.stil == "voll" else "white",
+                    zorder=4, clip_on=False)
+        if p.name or p.koordinaten:
+            formel = p.name or ""
+            if p.koordinaten:
+                def zahl(v):
+                    return zahl_text(v).replace("\u2212", "-").replace(",", "{,}")
+                formel += rf"\,({zahl(p.x)}\,|\,{zahl(y)})"
+            text = f"${formel}$"
+            self._text_neben(ax, p.x, y, text, p.position, p.farbe, abstand_mm=1.2 + p.groesse_mm / 2)
+
+    def _text_neben(self, ax, x, y, text, position, farbe, abstand_mm=1.5, **extra) -> None:
+        dx, dy = _RICHTUNG[position]
+        ha = {-1: "right", 0: "center", 1: "left"}[dx]
+        va = {-1: "top", 0: "center", 1: "bottom"}[dy]
+        ax.text(x + self._mm_x(dx * abstand_mm), y + self._mm_y(dy * abstand_mm), text,
+                ha=ha, va=va, color=farbe, zorder=4.5, clip_on=False, **extra)
+
+    def _dreieck(self, ax, d: Steigungsdreieck) -> None:
+        werte = auswerter(d.funktion.term)
+        x1, x2 = d.x1, d.x2
+        y1, y2 = (float(v) for v in werte(np.array([x1, x2])))
+        farbe = d.farbe or self._farbe(d.funktion)
+        ecke = (x2, y1) if d.form == "unten" else (x1, y2)
+        ax.plot([x1, ecke[0], x2], [y1, ecke[1], y2], color=farbe, linewidth=d.staerke_pt,
+                linestyle=(0, (3, 2)), zorder=3.2, clip_on=False)
+
+        if d.rechter_winkel:
+            self._winkel(ax, Winkel(ecke, (x1, y1) if d.form == "unten" else (x2, y2),
+                                    (x2, y2) if d.form == "unten" else (x1, y1),
+                                    beschriftung=None, radius_mm=4.0, farbe=farbe,
+                                    staerke_pt=0.7, fuellen=False))
+
+        # Beschriftungen außen an den Katheten
+        dx_wert, dy_wert = x2 - x1, y2 - y1
+        waag_y = ecke[1]
+        senk_x = ecke[0]
+        innen_oben = (y2 > y1) if d.form == "unten" else (y1 > y2)  # liegt das Dreieck über der waagrechten Kathete?
+        innen_rechts = (x1 > x2) if d.form == "unten" else (x2 > x1)
+        if d.beschriftung_dx:
+            text = zahl_text(dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
+            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, 1.2)
+        if d.beschriftung_dy:
+            text = zahl_text(dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
+            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, 1.2)
+
+    def _winkel(self, ax, w: Winkel) -> None:
+        # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
+        sx, sy = w.scheitel
+        def papier(p):
+            return np.array([(p[0] - sx) * self._mm_pro_x(), (p[1] - sy) * self._mm_pro_y()])
+        a1 = math.atan2(*papier(w.punkt1)[::-1])
+        a2 = math.atan2(*papier(w.punkt2)[::-1])
+        spanne = (a2 - a1) % (2 * math.pi)
+        if spanne > math.pi:  # immer den Winkel unter 180° nehmen
+            a1, spanne = a2, 2 * math.pi - spanne
+        t = np.linspace(a1, a1 + spanne, 80)
+        r = w.radius_mm
+        bx = sx + self._mm_x(1) * r * np.cos(t)
+        by = sy + self._mm_y(1) * r * np.sin(t)
+        if w.fuellen:
+            ax.fill(np.r_[sx, bx], np.r_[sy, by], color=w.farbe, alpha=0.12, linewidth=0, zorder=3.1)
+        ax.plot(bx, by, color=w.farbe, linewidth=w.staerke_pt, zorder=3.3, clip_on=False)
+
+        mitte = a1 + spanne / 2
+        grad = math.degrees(spanne)
+        if abs(grad - 90) < 0.5:  # rechter Winkel: Punkt im Winkelfeld (deutsche Schreibweise)
+            ax.plot([sx + self._mm_x(0.45 * r * math.cos(mitte))], [sy + self._mm_y(0.45 * r * math.sin(mitte))],
+                    marker="o", markersize=max(1.5, r * 0.35), color=w.farbe, zorder=3.4, clip_on=False)
+        text = w.beschriftung or ""
+        if w.gradzahl:
+            text = (text + " = " if text else "") + zahl_text(round(grad, 1)) + "°"
+        if text:
+            ra = r + 1.5 if w.gradzahl else 0.62 * r
+            ax.text(sx + self._mm_x(ra * math.cos(mitte)), sy + self._mm_y(ra * math.sin(mitte)), text,
+                    ha="center" if not w.gradzahl else ("left" if math.cos(mitte) >= 0 else "right"),
+                    va="center", color=w.farbe, zorder=4.5, clip_on=False)
 
     # ------------------------------------------------------------------ Speichern
 
