@@ -1,0 +1,66 @@
+# Diagramm für funktionen-zeichnen
+version = 1
+ebenen = ["gitter", "winkel1", "winkel2", "achsen", "zahlen", "achsentitel", "g", "h", "dreieck1", "S", "P"]
+
+[x_achse]
+start = -3
+ende = 6
+schritt = 1
+beschriftung = "$x$"
+subschritt = 0.5
+
+[y_achse]
+start = -2
+ende = 6
+schritt = 1
+beschriftung = "$y$"
+subschritt = 0.5
+
+[[funktion]]
+id = "g"
+term = "0.5x + 1"
+farbe = "#1f4e9c"
+beschriftung = "$g$"
+beschriftung_x = 5
+
+[[funktion]]
+id = "h"
+term = "-x + 4"
+farbe = "#c0392b"
+beschriftung = "$h$"
+beschriftung_x = 5
+
+[[punkt]]
+id = "S"
+x = 2
+auf = "h"
+name = "S"
+koordinaten = true
+position = "links"
+
+[[punkt]]
+id = "P"
+x = 0
+y = 1
+name = "P"
+position = "oben links"
+stil = "offen"
+
+[[steigungsdreieck]]
+id = "dreieck1"
+funktion = "g"
+x1 = 4
+x2 = 6
+
+[[winkel]]
+id = "winkel1"
+art = "steigung"
+geraden = ["g"]
+beschriftung = '$\alpha$'
+
+[[winkel]]
+id = "winkel2"
+art = "schnitt"
+geraden = ["g", "h"]
+beschriftung = '$\gamma$'
+farbe = "#7d3c98"

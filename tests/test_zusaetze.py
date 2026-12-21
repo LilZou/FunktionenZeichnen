@@ -26,9 +26,9 @@ def test_steigungswinkel_und_schnittwinkel(tmp_path):
     g = d.funktion("0.5x + 1")
     h = d.funktion("-x + 4")
     w = d.steigungswinkel(g)
-    assert w.scheitel == (-2.0, 0)
+    assert d.winkel_geometrie(w)[0] == (-2.0, 0)
     s = d.schnittwinkel(g, h)
-    assert s.scheitel == pytest.approx((2, 2))
+    assert d.winkel_geometrie(s)[0] == pytest.approx((2, 2))
     d.steigungsdreieck(g, 4, 6)
     d.punkt(2, auf=h, name="S", koordinaten=True)
     assert d.speichern(tmp_path / "t.pdf").stat().st_size > 0

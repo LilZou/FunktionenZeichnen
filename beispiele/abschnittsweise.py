@@ -15,5 +15,5 @@ farbe = "#1f4e9c"
 d.funktion("x + 1", bis=1, farbe=farbe, rand_rechts="offen")
 d.funktion("0.5x^2", von=1, farbe=farbe, rand_links="voll", beschriftung="$K_f$")
 
-for endung in ("pdf", "png"):
+for endung in ("svg", "png"):
     print(d.speichern(AUSGABE / f"abschnittsweise.{endung}"))

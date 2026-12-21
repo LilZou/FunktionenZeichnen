@@ -19,5 +19,5 @@ d.funktion("10x", von=0, bis=3, farbe=farbe)
 d.funktion("30", von=3, bis=7, farbe=farbe)
 d.funktion("30 - 15(x-7)", von=7, bis=9, farbe=farbe)
 
-for endung in ("pdf", "png"):
+for endung in ("svg", "png"):
     print(d.speichern(AUSGABE / f"physik.{endung}"))

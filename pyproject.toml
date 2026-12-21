@@ -2,7 +2,7 @@
 name = "funktionen-zeichnen"
 version = "0.1.0"
 description = "Funktionsgraphen für den Mathe- und Physikunterricht zeichnen"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # tomllib
 dependencies = [
     "matplotlib>=3.8",
     "numpy",

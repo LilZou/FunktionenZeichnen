@@ -86,6 +86,7 @@ class Funktion:
     rand_rechts: Literal["voll", "offen"] | None = None
     polstellen_linie: bool = False  # senkrechte Asymptoten dünn gestrichelt einzeichnen
     punkte: int = 2000
+    id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
 Position = Literal["oben", "unten", "links", "rechts",
@@ -108,6 +109,7 @@ class Punkt:
     stil: Literal["voll", "offen", "kreuz"] = "voll"
     farbe: str = "black"
     groesse_mm: float = 1.6
+    id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
 @dataclass
@@ -121,19 +123,26 @@ class Steigungsdreieck:
     farbe: str | None = None  # None = Farbe der Funktion
     staerke_pt: float = 1.0
     rechter_winkel: bool = True
+    id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
 @dataclass
 class Winkel:
-    scheitel: tuple[float, float]
-    punkt1: tuple[float, float]  # je ein Punkt auf den beiden Schenkeln
-    punkt2: tuple[float, float]
+    # art "frei": Scheitel und je ein Punkt auf den beiden Schenkeln
+    scheitel: tuple[float, float] | None = None
+    punkt1: tuple[float, float] | None = None
+    punkt2: tuple[float, float] | None = None
+    # art "steigung": Schnittwinkel von geraden[0] mit der x-Achse
+    # art "schnitt": spitzer Schnittwinkel von geraden[0] und geraden[1]
+    art: Literal["frei", "steigung", "schnitt"] = "frei"
+    geraden: tuple[Funktion, ...] = ()
     beschriftung: str | None = r"$\alpha$"
     radius_mm: float = 9.0
     farbe: str = "black"
     staerke_pt: float = 0.8
     fuellen: bool = True  # Winkelfeld leicht einfärben
     gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
+    id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
 def zahl_text(wert: float) -> str:
@@ -155,6 +164,8 @@ def raster(start: float, ende: float, schritt: float) -> list[float]:
 FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 
 # Standardreihenfolge neuer Elemente: Winkelbögen liegen hinter Achsen und Graphen, Punkte ganz oben
+_ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel"}
+
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
          Funktion: 4, Steigungsdreieck: 5, Punkt: 6}
 
@@ -231,8 +242,30 @@ class Diagramm:
                 return i
         raise ValueError(f"{element!r} ist keine Ebene dieses Diagramms")
 
+    def element(self, id: str):
+        """Element über seine id finden."""
+        for e in self.ebenen:
+            if not isinstance(e, str) and e.id == id:
+                return e
+        raise KeyError(f"Kein Element mit der id {id!r}")
+
     def _einfuegen(self, element) -> None:
         """Neues Element an seine Standardstelle: über allen Ebenen mit gleichem oder kleinerem Rang."""
+        vergeben = {e.id for e in self.ebenen if not isinstance(e, str)} | set(FESTE_EBENEN)
+        if element.id is None:
+            if isinstance(element, Punkt) and element.name and element.name not in vergeben:
+                element.id = element.name
+            else:
+                praefix = _ID_PRAEFIX[type(element)]
+                nummer = 1
+                while f"{praefix}{nummer}" in vergeben:
+                    nummer += 1
+                element.id = f"{praefix}{nummer}"
+        elif element.id in vergeben:
+            raise ValueError(f"Die id {element.id!r} ist schon vergeben")
+        self._einfuegen_ohne_id(element)
+
+    def _einfuegen_ohne_id(self, element) -> None:
         rang = _rang(element)
         stelle = 0
         for i, e in enumerate(self.ebenen):
@@ -289,30 +322,49 @@ class Diagramm:
     def winkel(self, scheitel, punkt1, punkt2, **einstellungen) -> Winkel:
         """Markiert den Winkel (kleiner als 180°) zwischen den Strahlen Scheitel→Punkt1 und Scheitel→Punkt2."""
         w = Winkel(tuple(scheitel), tuple(punkt1), tuple(punkt2), **einstellungen)
+        self.winkel_geometrie(w)
         self._einfuegen(w)
         return w
 
     def steigungswinkel(self, gerade: Funktion, **einstellungen) -> Winkel:
         """Schnittwinkel einer Geraden mit der x-Achse (von der positiven x-Richtung aus gemessen)."""
-        m, b = _gerade_m_b(gerade)
-        if abs(m) < 1e-12:
-            raise ValueError("Die Gerade ist parallel zur x-Achse")
-        x0 = -b / m
-        nach_oben = (x0 + 1, m) if m > 0 else (x0 - 1, -m)
-        return self.winkel((x0, 0), (x0 + 1, 0), nach_oben, **einstellungen)
+        return self._winkel_mit_geraden("steigung", (gerade,), einstellungen)
 
     def schnittwinkel(self, g1: Funktion, g2: Funktion, **einstellungen) -> Winkel:
         """Spitzer Schnittwinkel zweier Geraden im Schnittpunkt."""
-        m1, b1 = _gerade_m_b(g1)
-        m2, b2 = _gerade_m_b(g2)
-        if abs(m1 - m2) < 1e-12:
-            raise ValueError("Die Geraden sind parallel")
-        xs = (b2 - b1) / (m1 - m2)
-        ys = m1 * xs + b1
-        r1 = np.array([1.0, m1]) * [self._mm_pro_x(), self._mm_pro_y()]
-        r2 = np.array([1.0, m2]) * [self._mm_pro_x(), self._mm_pro_y()]
-        vz = 1 if r1 @ r2 > 0 else -1  # Richtung so wählen, dass der Winkel spitz ist (auf dem Papier)
-        return self.winkel((xs, ys), (xs + 1, ys + m1), (xs + vz, ys + vz * m2), **einstellungen)
+        return self._winkel_mit_geraden("schnitt", (g1, g2), einstellungen)
+
+    def _winkel_mit_geraden(self, art, geraden, einstellungen) -> Winkel:
+        w = Winkel(art=art, geraden=tuple(geraden), **einstellungen)
+        self.winkel_geometrie(w)  # Fehler (keine Gerade, parallel …) sofort melden
+        self._einfuegen(w)
+        return w
+
+    def winkel_geometrie(self, w: Winkel) -> tuple[tuple, tuple, tuple]:
+        """Scheitel und je ein Punkt auf beiden Schenkeln – bei Geraden-Winkeln aus den aktuellen Termen."""
+        if w.art == "frei":
+            if w.scheitel is None or w.punkt1 is None or w.punkt2 is None:
+                raise ValueError("Ein freier Winkel braucht scheitel, punkt1 und punkt2")
+            return tuple(w.scheitel), tuple(w.punkt1), tuple(w.punkt2)
+        if w.art == "steigung":
+            m, b = _gerade_m_b(w.geraden[0])
+            if abs(m) < 1e-12:
+                raise ValueError("Die Gerade ist parallel zur x-Achse")
+            x0 = -b / m
+            nach_oben = (x0 + 1, m) if m > 0 else (x0 - 1, -m)
+            return (x0, 0.0), (x0 + 1, 0.0), nach_oben
+        if w.art == "schnitt":
+            m1, b1 = _gerade_m_b(w.geraden[0])
+            m2, b2 = _gerade_m_b(w.geraden[1])
+            if abs(m1 - m2) < 1e-12:
+                raise ValueError("Die Geraden sind parallel")
+            xs = (b2 - b1) / (m1 - m2)
+            ys = m1 * xs + b1
+            r1 = np.array([1.0, m1]) * [self._mm_pro_x(), self._mm_pro_y()]
+            r2 = np.array([1.0, m2]) * [self._mm_pro_x(), self._mm_pro_y()]
+            vz = 1 if r1 @ r2 > 0 else -1  # Richtung so wählen, dass der Winkel spitz ist (auf dem Papier)
+            return (xs, ys), (xs + 1, ys + m1), (xs + vz, ys + vz * m2)
+        raise ValueError(f"Unbekannte Winkel-Art {w.art!r}")
 
     # ------------------------------------------------------------------ Maßstab
 
@@ -566,11 +618,12 @@ class Diagramm:
 
     def _winkel(self, ax, w: Winkel, z: float) -> None:
         # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
-        sx, sy = w.scheitel
+        scheitel, punkt1, punkt2 = self.winkel_geometrie(w)
+        sx, sy = scheitel
         def papier(p):
             return np.array([(p[0] - sx) * self._mm_pro_x(), (p[1] - sy) * self._mm_pro_y()])
-        a1 = math.atan2(*papier(w.punkt1)[::-1])
-        a2 = math.atan2(*papier(w.punkt2)[::-1])
+        a1 = math.atan2(*papier(punkt1)[::-1])
+        a2 = math.atan2(*papier(punkt2)[::-1])
         spanne = (a2 - a1) % (2 * math.pi)
         if spanne > math.pi:  # immer den Winkel unter 180° nehmen
             a1, spanne = a2, 2 * math.pi - spanne
@@ -598,9 +651,22 @@ class Diagramm:
 
     # ------------------------------------------------------------------ Speichern
 
+    def als_toml(self, pfad: str | Path) -> Path:
+        """Speichert die Definition des Diagramms als TOML-Datei (zum späteren Weiterbearbeiten)."""
+        from .datei import speichern_toml
+        return speichern_toml(self, pfad)
+
+    @staticmethod
+    def laden(pfad: str | Path) -> "Diagramm":
+        """Lädt ein Diagramm aus einer TOML-Datei."""
+        from .datei import laden
+        return laden(pfad)
+
     def speichern(self, pfad: str | Path, dpi: int = 300) -> Path:
-        """Speichert als PDF, SVG oder PNG (je nach Dateiendung), maßstabsgetreu."""
+        """Speichert als SVG, PDF oder PNG (je nach Dateiendung, ohne Endung: SVG), maßstabsgetreu."""
         pfad = Path(pfad)
+        if not pfad.suffix:
+            pfad = pfad.with_suffix(".svg")
         pfad.parent.mkdir(parents=True, exist_ok=True)
         with matplotlib.rc_context(self._rc()):
             fig = self._zeichne()

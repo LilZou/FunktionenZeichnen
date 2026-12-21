@@ -23,8 +23,24 @@ werden mit der eingebauten Formeldarstellung von matplotlib gesetzt – eine LaT
 
 ## Stand
 
-Zeichen-Kern fertig (Version 0.1): Diagramme werden per Python-Skript beschrieben und als
-PDF/SVG/PNG maßstabsgetreu gespeichert (1 Kästchen = `cm_pro_schritt` cm). Eine grafische Oberfläche folgt.
+Zeichen-Kern fertig (Version 0.1): Diagramme werden in einer TOML-Datei oder per Python-Skript
+definiert und maßstabsgetreu gespeichert (1 Kästchen = `cm_pro_schritt` cm).
+Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerdem PDF und PNG.
+Eine grafische Oberfläche folgt.
+
+## Diagramm-Dateien (TOML)
+
+Ein Diagramm wird in einer Textdatei mit festem Aufbau definiert, z. B. `beispiele/geraden.toml`.
+Jede Funktion steht in einem eigenen `[[funktion]]`-Block; über ihre `id` beziehen sich Punkte,
+Steigungsdreiecke und Winkel auf sie. `ebenen` legt die Zeichenreihenfolge fest (von unten nach oben).
+Gespeichert werden nur Werte, die von der Voreinstellung abweichen.
+
+```bash
+.venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml            # → beispiele/geraden.svg
+.venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml -o bild.pdf
+```
+
+In Python: `d.als_toml("diagramm.toml")` speichert, `Diagramm.laden("diagramm.toml")` lädt.
 
 ## Starten (Entwicklung)
 
@@ -46,7 +62,7 @@ d = Diagramm(
 )
 d.funktion("10x", von=0, bis=3, farbe="red")
 d.funktion("30", von=3, bis=7, farbe="red")
-d.speichern("ausgabe/vt-diagramm.pdf")
+d.speichern("ausgabe/vt-diagramm")   # ohne Endung: SVG
 ```
 
 Weitere Elemente (siehe `beispiele/geraden.py` und `beispiele/polstellen.py`):
@@ -84,5 +100,7 @@ Terme in Schulschreibweise: `0.5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)
 
 - `src/funktionen_zeichnen/diagramm.py` – Koordinatensystem, Gitter, Achsen, Pfeile, Graphen, Speichern
 - `src/funktionen_zeichnen/term.py` – Funktionsterme einlesen und auswerten
+- `src/funktionen_zeichnen/datei.py` – Diagramme als TOML speichern und laden
+- `src/funktionen_zeichnen/__main__.py` – Kommandozeile
 - `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen)
 - `tests/` – automatische Tests
