@@ -1,0 +1,389 @@
+"""Hauptfenster: Koordinatensystem, Ebenenliste, Eigenschaften und Live-Vorschau."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QLocale, QMimeData, QSettings, Qt
+from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..datei import DateiFehler, laden, speichern_toml
+from ..diagramm import Achse, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel
+from .eigenschaften import KoordinatenFormular, formular_fuer
+from .vorschau import Vorschau, pruefe_groesse
+
+PROGRAMM = "Funktionen zeichnen"
+
+_GRIECHISCH = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varphi": "φ",
+               "phi": "φ", "psi": "ψ", "omega": "ω"}
+
+
+def lesbar(text: str | None) -> str:
+    """Formel-Beschriftung für die Liste vereinfachen: '$K_f$' → 'K_f', '$\\alpha$' → 'α'."""
+    if not text:
+        return ""
+    text = re.sub(r"\\([a-zA-Z]+)", lambda m: _GRIECHISCH.get(m.group(1), m.group(1)), text)
+    return text.replace("$", "").replace("{", "").replace("}", "")
+
+
+def anzeige_name(e) -> str:
+    feste = {"gitter": "Gitter", "achsen": "Achsen", "zahlen": "Zahlen an den Achsen",
+             "achsentitel": "Achsenbeschriftung"}
+    if isinstance(e, str):
+        return feste[e]
+    if isinstance(e, Funktion):
+        return f"{e.id}(x) = {e.term}"
+    if isinstance(e, Punkt):
+        return f"Punkt {e.id}"
+    if isinstance(e, Steigungsdreieck):
+        return f"Steigungsdreieck an {e.funktion.id}"
+    if isinstance(e, Winkel):
+        return f"Winkel {lesbar(e.beschriftung) or e.id}"
+    return str(e)
+
+
+def neues_diagramm() -> Diagramm:
+    return Diagramm(x=Achse(-5, 5, subschritt=0.5), y=Achse(-5, 5, subschritt=0.5))
+
+
+class Hauptfenster(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.einstellungen = QSettings("funktionen-zeichnen", "funktionen-zeichnen")
+        self.d: Diagramm = neues_diagramm()
+        self.pfad: Path | None = None
+        self.geaendert = False
+
+        self._werkzeugleiste()
+
+        # linke Seite: Koordinatensystem, Ebenen, Eigenschaften
+        self.koordinaten_platz = QVBoxLayout()
+        self.liste = QListWidget()
+        self.liste.currentRowChanged.connect(self._auswahl_geaendert)
+        knoepfe = QHBoxLayout()
+        self.knopf_funktion = QPushButton("+ Funktion")
+        self.knopf_funktion.clicked.connect(self.funktion_hinzufuegen)
+        self.knopf_entfernen = QPushButton("Entfernen")
+        self.knopf_entfernen.clicked.connect(self.entfernen)
+        self.knopf_hoch = QPushButton("▲")
+        self.knopf_hoch.setToolTip("Ebene weiter nach vorne (wird über den anderen gezeichnet)")
+        self.knopf_hoch.clicked.connect(lambda: self._verschieben(+1))
+        self.knopf_runter = QPushButton("▼")
+        self.knopf_runter.setToolTip("Ebene weiter nach hinten")
+        self.knopf_runter.clicked.connect(lambda: self._verschieben(-1))
+        for k in (self.knopf_funktion, self.knopf_entfernen):
+            knoepfe.addWidget(k)
+        knoepfe.addStretch()
+        for k in (self.knopf_hoch, self.knopf_runter):
+            k.setFixedWidth(36)
+            knoepfe.addWidget(k)
+
+        ebenen = QWidget()
+        ebenen_layout = QVBoxLayout(ebenen)
+        ebenen_layout.setContentsMargins(0, 0, 0, 0)
+        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne)"))
+        ebenen_layout.addWidget(self.liste)
+        ebenen_layout.addLayout(knoepfe)
+
+        self.eigenschaften = QScrollArea()
+        self.eigenschaften.setWidgetResizable(True)
+
+        unten = QSplitter(Qt.Orientation.Vertical)
+        unten.addWidget(ebenen)
+        unten.addWidget(self.eigenschaften)
+        unten.setSizes([220, 380])
+
+        links = QWidget()
+        links_layout = QVBoxLayout(links)
+        links_layout.addLayout(self.koordinaten_platz)
+        links_layout.addWidget(unten, 1)
+
+        self.vorschau = Vorschau()
+        haupt = QSplitter()
+        haupt.addWidget(links)
+        haupt.addWidget(self.vorschau)
+        haupt.setStretchFactor(1, 1)
+        haupt.setSizes([430, 700])
+        self.setCentralWidget(haupt)
+        self.resize(1250, 800)
+
+        self._diagramm_setzen(self.d, None)
+
+    # ------------------------------------------------------------------ Aufbau
+
+    def _werkzeugleiste(self) -> None:
+        leiste = QToolBar("Datei")
+        leiste.setMovable(False)
+        leiste.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.addToolBar(leiste)
+        aktionen = [
+            ("Neu", QKeySequence.StandardKey.New, self.neu),
+            ("Öffnen …", QKeySequence.StandardKey.Open, self.oeffnen),
+            ("Speichern", QKeySequence.StandardKey.Save, self.speichern),
+            ("Speichern unter …", QKeySequence.StandardKey.SaveAs, self.speichern_unter),
+            None,
+            ("Exportieren …", QKeySequence("Ctrl+E"), self.exportieren),
+            ("Kopieren", QKeySequence("Ctrl+Shift+C"), self.kopieren),
+        ]
+        for eintrag in aktionen:
+            if eintrag is None:
+                leiste.addSeparator()
+                continue
+            text, taste, funktion = eintrag
+            aktion = QAction(text, self)
+            aktion.setShortcut(taste)
+            aktion.setToolTip(f"{text.rstrip(' …')} ({QKeySequence(taste).toString(QKeySequence.SequenceFormat.NativeText)})")
+            aktion.triggered.connect(funktion)
+            leiste.addAction(aktion)
+
+    def _diagramm_setzen(self, d: Diagramm, pfad: Path | None) -> None:
+        self.d, self.pfad = d, pfad
+        while self.koordinaten_platz.count():
+            alt = self.koordinaten_platz.takeAt(0).widget()
+            if alt:
+                alt.deleteLater()
+        koordinaten = KoordinatenFormular(d)
+        koordinaten.geaendert.connect(self._etwas_geaendert)
+        self.koordinaten_platz.addWidget(koordinaten)
+        funktionen = d.funktionen
+        self._liste_fuellen(auswahl=funktionen[-1] if funktionen else "gitter")
+        self._markieren(False)
+        self.vorschau.zeichnen(d)
+
+    def _liste_fuellen(self, auswahl=None) -> None:
+        self.liste.blockSignals(True)
+        self.liste.clear()
+        zeile_auswahl = 0
+        for zeile, e in enumerate(reversed(self.d.ebenen)):
+            item = QListWidgetItem(anzeige_name(e))
+            if isinstance(e, str):
+                item.setForeground(Qt.GlobalColor.darkGray)
+            self.liste.addItem(item)
+            if e is auswahl or (isinstance(auswahl, str) and e == auswahl):
+                zeile_auswahl = zeile
+        self.liste.blockSignals(False)
+        self.liste.setCurrentRow(zeile_auswahl)
+        self._auswahl_geaendert(zeile_auswahl)
+
+    def _element(self, zeile: int):
+        if zeile < 0:
+            return None
+        return self.d.ebenen[len(self.d.ebenen) - 1 - zeile]
+
+    def _auswahl_geaendert(self, zeile: int) -> None:
+        e = self._element(zeile)
+        if e is None:
+            return
+        formular = formular_fuer(self.d, e)
+        formular.geaendert.connect(self._etwas_geaendert)
+        self.eigenschaften.setWidget(formular)
+        self.knopf_entfernen.setEnabled(not isinstance(e, str))
+        self.knopf_hoch.setEnabled(zeile > 0)
+        self.knopf_runter.setEnabled(zeile < self.liste.count() - 1)
+
+    # ------------------------------------------------------------------ Bearbeiten
+
+    def _etwas_geaendert(self) -> None:
+        item = self.liste.currentItem()
+        e = self._element(self.liste.currentRow())
+        if item is not None and e is not None:
+            item.setText(anzeige_name(e))
+        self._markieren(True)
+        self.vorschau.zeichnen(self.d)
+
+    def funktion_hinzufuegen(self) -> None:
+        f = self.d.funktion("x")
+        self._liste_fuellen(auswahl=f)
+        self._etwas_geaendert()
+        formular = self.eigenschaften.widget()
+        if hasattr(formular, "term"):
+            formular.term.setFocus()
+            formular.term.selectAll()
+
+    def entfernen(self) -> None:
+        e = self._element(self.liste.currentRow())
+        if e is None or isinstance(e, str):
+            return
+        abhaengige = [a for a in self.d.ebenen if _haengt_ab(a, e)]
+        if abhaengige:
+            namen = "\n".join("• " + anzeige_name(a) for a in abhaengige)
+            antwort = QMessageBox.question(
+                self, PROGRAMM, f"{anzeige_name(e)} wird noch verwendet von:\n{namen}\n\n"
+                                "Diese Elemente ebenfalls entfernen?")
+            if antwort != QMessageBox.StandardButton.Yes:
+                return
+        weg = [e, *abhaengige]
+        self.d.ebenen = [a for a in self.d.ebenen if not any(a is w for w in weg)]
+        zeile = min(self.liste.currentRow(), len(self.d.ebenen) - 1)
+        self._liste_fuellen(auswahl=self._element(zeile))
+        self._etwas_geaendert()
+
+    def _verschieben(self, richtung: int) -> None:
+        """+1: nach vorne (in der Liste nach oben), -1: nach hinten."""
+        e = self._element(self.liste.currentRow())
+        i = self.d._index(e)
+        neu = i + richtung
+        if not 0 <= neu < len(self.d.ebenen):
+            return
+        self.d.ebenen.insert(neu, self.d.ebenen.pop(i))
+        self._liste_fuellen(auswahl=e)
+        self._etwas_geaendert()
+
+    # ------------------------------------------------------------------ Dateien
+
+    def _markieren(self, geaendert: bool) -> None:
+        self.geaendert = geaendert
+        name = self.pfad.name if self.pfad else "Unbenannt"
+        self.setWindowTitle(f"{name}{' *' if geaendert else ''} – {PROGRAMM}")
+
+    def _ordner(self) -> str:
+        if self.pfad:
+            return str(self.pfad.parent)
+        return self.einstellungen.value("ordner", str(Path.home()))
+
+    def _darf_verwerfen(self) -> bool:
+        if not self.geaendert:
+            return True
+        antwort = QMessageBox.question(
+            self, PROGRAMM, "Das Diagramm wurde geändert. Änderungen speichern?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel)
+        if antwort == QMessageBox.StandardButton.Save:
+            return self.speichern()
+        return antwort == QMessageBox.StandardButton.Discard
+
+    def neu(self) -> None:
+        if self._darf_verwerfen():
+            self._diagramm_setzen(neues_diagramm(), None)
+
+    def oeffnen(self, pfad: str | Path | None = None) -> None:
+        if not pfad:
+            if not self._darf_verwerfen():
+                return
+            pfad, _ = QFileDialog.getOpenFileName(self, "Diagramm öffnen", self._ordner(),
+                                                  "Diagramme (*.toml)")
+            if not pfad:
+                return
+        pfad = Path(pfad)
+        try:
+            d = laden(pfad)
+        except (DateiFehler, OSError) as fehler:
+            QMessageBox.warning(self, PROGRAMM, f"Die Datei konnte nicht geöffnet werden:\n\n{fehler}")
+            return
+        self.einstellungen.setValue("ordner", str(pfad.parent))
+        self._diagramm_setzen(d, pfad)
+
+    def speichern(self) -> bool:
+        if self.pfad is None:
+            return self.speichern_unter()
+        try:
+            speichern_toml(self.d, self.pfad)
+        except (DateiFehler, OSError) as fehler:
+            QMessageBox.warning(self, PROGRAMM, f"Speichern fehlgeschlagen:\n\n{fehler}")
+            return False
+        self._markieren(False)
+        return True
+
+    def speichern_unter(self) -> bool:
+        vorschlag = str(Path(self._ordner()) / (self.pfad.name if self.pfad else "diagramm.toml"))
+        pfad, _ = QFileDialog.getSaveFileName(self, "Diagramm speichern", vorschlag, "Diagramme (*.toml)")
+        if not pfad:
+            return False
+        self.pfad = Path(pfad).with_suffix(".toml")
+        self.einstellungen.setValue("ordner", str(self.pfad.parent))
+        return self.speichern()
+
+    def exportieren(self) -> None:
+        try:
+            pruefe_groesse(self.d)
+        except ValueError as fehler:
+            QMessageBox.warning(self, PROGRAMM, str(fehler))
+            return
+        name = self.pfad.stem if self.pfad else "diagramm"
+        ordner = self.einstellungen.value("export_ordner", self._ordner())
+        pfad, filter_ = QFileDialog.getSaveFileName(
+            self, "Bild exportieren", str(Path(ordner) / f"{name}.svg"),
+            "SVG-Grafik (*.svg);;PDF-Dokument (*.pdf);;PNG-Bild, 300 dpi (*.png)")
+        if not pfad:
+            return
+        pfad = Path(pfad)
+        if pfad.suffix.lower() not in (".svg", ".pdf", ".png"):
+            pfad = pfad.with_suffix("." + filter_.split("*.")[1].rstrip(")"))
+        try:
+            self.d.speichern(pfad)
+        except Exception as fehler:
+            QMessageBox.warning(self, PROGRAMM, f"Export fehlgeschlagen:\n\n{fehler}")
+            return
+        self.einstellungen.setValue("export_ordner", str(pfad.parent))
+        self.statusBar().showMessage(f"Exportiert: {pfad}", 5000)
+
+    def kopieren(self) -> None:
+        """Bild in die Zwischenablage – als PNG (300 dpi, maßstabsgetreu) und zusätzlich als SVG."""
+        try:
+            pruefe_groesse(self.d)
+            png = self.d.bild_bytes("png", 300)
+            svg = self.d.bild_bytes("svg")
+        except Exception as fehler:
+            QMessageBox.warning(self, PROGRAMM, f"Kopieren nicht möglich:\n\n{fehler}")
+            return
+        bild = QImage.fromData(png, "PNG")
+        punkte_pro_meter = round(300 / 0.0254)
+        bild.setDotsPerMeterX(punkte_pro_meter)
+        bild.setDotsPerMeterY(punkte_pro_meter)
+        daten = QMimeData()
+        daten.setImageData(bild)
+        daten.setData("image/png", QByteArray(png))
+        daten.setData("image/svg+xml", QByteArray(svg))
+        QGuiApplication.clipboard().setMimeData(daten)
+        self.statusBar().showMessage("Bild in die Zwischenablage kopiert – z. B. in Word mit Strg+V einfügen",
+                                     5000)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._darf_verwerfen():
+            event.accept()
+        else:
+            event.ignore()
+
+
+def _haengt_ab(a, e) -> bool:
+    if isinstance(a, Punkt):
+        return a.auf is e
+    if isinstance(a, Steigungsdreieck):
+        return a.funktion is e
+    if isinstance(a, Winkel):
+        return any(g is e for g in a.geraden)
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv if argv is None else argv
+    QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
+    app = QApplication.instance() or QApplication(argv)
+    app.setApplicationName(PROGRAMM)
+    fenster = Hauptfenster()
+    if len(argv) > 1 and Path(argv[1]).suffix == ".toml":
+        fenster.oeffnen(argv[1])
+    fenster.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

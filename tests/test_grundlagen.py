@@ -77,3 +77,35 @@ def test_svg_ohne_kurven_ausserhalb(tmp_path):
     for pfad in re.findall(r'<path d="([^"]+)"[^>]*clip-path=[^>]*style="[^"]*stroke-width: 1\.8', text):
         for y in re.findall(r"[ML] [-\d.]+ ([-\d.]+)", pfad):
             assert y_oben - 0.5 <= float(y) <= y_oben + hoehe + 0.5
+
+
+@pytest.mark.parametrize("text, x, erwartet", [
+    ("0,5x^2", 2, 2),
+    ("log(x; 2)", 8, 3),
+    ("arcsin(x)", 1, math.pi / 2),
+    ("x sin(x)", math.pi / 2, math.pi / 2),
+])
+def test_schulschreibweise(text, x, erwartet):
+    assert auswerter(text)(np.array([x]))[0] == pytest.approx(erwartet)
+
+
+@pytest.mark.parametrize("boese", [
+    "__import__('os').system('echo gefahr')",
+    "x.real",
+    "open(x)",
+    "lambda: 1",
+    "x[0]",
+    "exec(x)",
+    "(1).__class__",
+])
+def test_kein_python_code_in_termen(boese):
+    with pytest.raises(ValueError):
+        term_einlesen(boese)
+
+
+def test_zahl_einlesen():
+    from funktionen_zeichnen.term import zahl_einlesen
+    assert zahl_einlesen("1,5") == 1.5
+    assert zahl_einlesen("pi/2") == pytest.approx(math.pi / 2)
+    with pytest.raises(ValueError):
+        zahl_einlesen("2x")

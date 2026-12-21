@@ -57,7 +57,7 @@ def test_ebenen_ohne_liste_und_neue_elemente():
              "ebenen": ["gitter", "achsen", "zahlen", "achsentitel", "f"]}
     d = aus_dict(daten)
     assert [e if isinstance(e, str) else e.id for e in d.ebenen] == \
-        ["gitter", "achsen", "zahlen", "achsentitel", "f", "f1", "P"]
+        ["gitter", "achsen", "zahlen", "achsentitel", "f", "g", "P"]
 
 
 @pytest.mark.parametrize("daten, meldung", [

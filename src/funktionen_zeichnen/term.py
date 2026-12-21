@@ -1,11 +1,16 @@
 """Funktionsterme in Schulschreibweise einlesen und auswerten.
 
-Erlaubt sind z. B. ``"0.5x^2 - 3"``, ``"2sin(x)"``, ``"e^(-x)"``, ``"ln(x)"``, ``"sqrt(x)"``.
-Dezimaltrennzeichen ist der Punkt (das Komma trennt Funktionsargumente).
+Erlaubt sind z. B. ``"0,5x^2 - 3"``, ``"2sin(x)"``, ``"e^(-x)"``, ``"ln(x)"``, ``"sqrt(x)"``.
+Dezimaltrennzeichen ist das Komma (der Punkt geht auch), mehrere Funktionsargumente
+werden mit Semikolon getrennt: ``"log(x; 2)"``.
+
+Sicherheit: sympy wertet Terme intern als Python-Code aus. Deshalb werden vorher nur
+erlaubte Zeichen und Namen zugelassen – wichtig, weil Diagramm-Dateien weitergegeben werden.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Callable
 
 import numpy as np
@@ -37,11 +42,36 @@ _NAMEN = {
     "betrag": sp.Abs,
 }
 
+# Namen, die in Termen vorkommen dürfen (alles andere wird abgelehnt)
+_ERLAUBTE_NAMEN = set(_NAMEN) | {
+    "sin", "cos", "tan", "cot", "asin", "acos", "atan", "arcsin", "arccos", "arctan",
+    "sinh", "cosh", "tanh", "exp", "floor", "ceiling", "sign",
+}
+_NAMEN.update({"arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
+_ERLAUBTE_ZEICHEN = re.compile(r"[0-9A-Za-z\s+\-*/^().,;]*")
+
+
+def _pruefen_und_umwandeln(text: str) -> str:
+    """Prüft den Term auf erlaubte Zeichen/Namen und wandelt die Schulschreibweise in Python um."""
+    if len(text) > 500:
+        raise ValueError("Der Term ist zu lang")
+    if not _ERLAUBTE_ZEICHEN.fullmatch(text):
+        falsch = sorted(set(re.sub(r"[0-9A-Za-z\s+\-*/^().,;]", "", text)))
+        raise ValueError(f"Nicht erlaubte Zeichen im Term: {' '.join(falsch)}")
+    for name in re.findall(r"[A-Za-z]+", text):
+        if name not in _ERLAUBTE_NAMEN:
+            raise ValueError(f"Unbekannter Name im Term: {name!r} "
+                             f"(Malzeichen vergessen? z. B. „x*sin(x)“ statt „xsin(x)“)")
+    if re.search(r"\.\s*[A-Za-z]", text):
+        raise ValueError("Ein Punkt darf nur in Zahlen vorkommen")
+    return text.replace(",", ".").replace(";", ",")
+
 
 def term_einlesen(text: str) -> sp.Expr:
     """Wandelt einen Term-Text in einen sympy-Ausdruck um (Variable: x)."""
+    python_text = _pruefen_und_umwandeln(text)
     try:
-        ausdruck = parse_expr(text, local_dict=dict(_NAMEN), transformations=_TRANSFORMATIONEN)
+        ausdruck = parse_expr(python_text, local_dict=dict(_NAMEN), transformations=_TRANSFORMATIONEN)
     except Exception as fehler:  # sympy wirft sehr verschiedene Fehlertypen
         raise ValueError(f"Term nicht lesbar: {text!r} ({fehler})") from fehler
     fremde = ausdruck.free_symbols - {X}
@@ -49,6 +79,17 @@ def term_einlesen(text: str) -> sp.Expr:
         namen = ", ".join(sorted(str(s) for s in fremde))
         raise ValueError(f"Unbekannte Variable(n) im Term {text!r}: {namen}")
     return ausdruck
+
+
+def zahl_einlesen(text: str) -> float:
+    """Zahl aus einem Eingabefeld: „1,5“, „-2“, aber auch „pi/2“ oder „sqrt(2)“."""
+    ausdruck = term_einlesen(text.strip())
+    if ausdruck.free_symbols:
+        raise ValueError(f"{text!r} ist keine Zahl (enthält x)")
+    wert = complex(ausdruck.evalf())
+    if wert.imag != 0 or not np.isfinite(wert.real):
+        raise ValueError(f"{text!r} ist keine gültige Zahl")
+    return wert.real
 
 
 def polstellen(term: str | Callable, von: float, bis: float, punkte: int = 4000) -> list[float]:

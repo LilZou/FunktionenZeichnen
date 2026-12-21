@@ -7,6 +7,7 @@ Achsen durch den Ursprung, Pfeilspitze nur in positiver Richtung, maßstabsgetre
 
 from __future__ import annotations
 
+import io
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -210,6 +211,8 @@ def raster(start: float, ende: float, schritt: float) -> list[float]:
 FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 
 # Standardreihenfolge neuer Elemente: Winkelbögen liegen hinter Achsen und Graphen, Punkte ganz oben
+FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
+
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
@@ -220,7 +223,7 @@ def _rang(e) -> int:
     return _RANG[e] if isinstance(e, str) else _RANG[type(e)]
 
 
-def _ebenen_name(e) -> str:
+def ebenen_name(e) -> str:
     if isinstance(e, str):
         return {"gitter": "Gitter", "achsen": "Achsen", "zahlen": "Zahlen an den Achsen",
                 "achsentitel": "Achsenbeschriftung"}[e]
@@ -301,6 +304,8 @@ class Diagramm:
         if element.id is None:
             if isinstance(element, Punkt) and element.name and element.name not in vergeben:
                 element.id = element.name
+            elif isinstance(element, Funktion) and (frei := [n for n in FUNKTIONSNAMEN if n not in vergeben]):
+                element.id = frei[0]
             else:
                 praefix = _ID_PRAEFIX[type(element)]
                 nummer = 1
@@ -339,7 +344,7 @@ class Diagramm:
 
     def ebenen_uebersicht(self) -> list[str]:
         """Lesbare Liste der Ebenen von oben nach unten (wie später in der GUI)."""
-        return [_ebenen_name(e) for e in reversed(self.ebenen)]
+        return [ebenen_name(e) for e in reversed(self.ebenen)]
 
     # ------------------------------------------------------------------ Elemente hinzufügen
 
@@ -698,6 +703,16 @@ class Diagramm:
 
     # ------------------------------------------------------------------ Speichern
 
+    def bild_bytes(self, format: str = "svg", dpi: float = 300) -> bytes:
+        """Das fertige Bild als Bytes (svg, pdf oder png) – für Vorschau und Zwischenablage."""
+        if format not in ("svg", "pdf", "png"):
+            raise ValueError(f"Unbekanntes Bildformat {format!r} (möglich: svg, pdf, png)")
+        puffer = io.BytesIO()
+        with matplotlib.rc_context(self._rc()):
+            fig = self._zeichne()
+            fig.savefig(puffer, format=format, dpi=dpi, bbox_inches="tight", pad_inches=0.1)
+        return puffer.getvalue()
+
     def als_toml(self, pfad: str | Path) -> Path:
         """Speichert die Definition des Diagramms als TOML-Datei (zum späteren Weiterbearbeiten)."""
         from .datei import speichern_toml
@@ -715,7 +730,5 @@ class Diagramm:
         if not pfad.suffix:
             pfad = pfad.with_suffix(".svg")
         pfad.parent.mkdir(parents=True, exist_ok=True)
-        with matplotlib.rc_context(self._rc()):
-            fig = self._zeichne()
-            fig.savefig(pfad, dpi=dpi, bbox_inches="tight", pad_inches=0.1)
+        pfad.write_bytes(self.bild_bytes(pfad.suffix.lstrip(".").lower(), dpi))
         return pfad

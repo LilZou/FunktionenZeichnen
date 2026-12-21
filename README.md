@@ -26,7 +26,19 @@ werden mit der eingebauten Formeldarstellung von matplotlib gesetzt – eine LaT
 Zeichen-Kern fertig (Version 0.1): Diagramme werden in einer TOML-Datei oder per Python-Skript
 definiert und maßstabsgetreu gespeichert (1 Kästchen = `cm_pro_schritt` cm).
 Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerdem PDF und PNG.
-Eine grafische Oberfläche folgt.
+
+## Programm starten (Oberfläche)
+
+```bash
+.venv/bin/funktionen-zeichnen                      # oder: .venv/bin/python -m funktionen_zeichnen
+.venv/bin/funktionen-zeichnen beispiele/geraden.toml
+```
+
+Links: Koordinatensystem, Ebenenliste (oben = vorne, ▲ ▼ zum Umsortieren) und die Eigenschaften
+der gewählten Ebene; rechts die Live-Vorschau. **Exportieren** speichert SVG (Standard), PDF oder PNG,
+**Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
+Punkte, Steigungsdreiecke und Winkel werden angezeigt und gespeichert; ihre Bearbeitung in der
+Oberfläche folgt im nächsten Schritt.
 
 ## Diagramm-Dateien (TOML)
 
@@ -36,7 +48,7 @@ Steigungsdreiecke und Winkel auf sie. `ebenen` legt die Zeichenreihenfolge fest 
 Gespeichert werden nur Werte, die von der Voreinstellung abweichen.
 
 ```bash
-.venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml            # → beispiele/geraden.svg
+.venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml --export     # ohne Fenster → geraden.svg
 .venv/bin/python -m funktionen_zeichnen beispiele/geraden.toml -o bild.pdf
 ```
 
@@ -94,13 +106,16 @@ d.ebenen_uebersicht()       # Liste von oben nach unten (Grundlage für Drag & D
 
 Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (ohne Serifen).
 
-Terme in Schulschreibweise: `0.5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)` (Dezimalpunkt, kein Komma).
+Terme in Schulschreibweise: `0,5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)`, `log(x; 2)`.
+Dezimalkomma (Punkt geht auch), mehrere Argumente mit Semikolon. Aus Sicherheitsgründen sind nur
+bekannte Funktionsnamen erlaubt – so kann eine weitergegebene Diagramm-Datei keinen Programmcode ausführen.
 
 ## Aufbau
 
 - `src/funktionen_zeichnen/diagramm.py` – Koordinatensystem, Gitter, Achsen, Pfeile, Graphen, Speichern
 - `src/funktionen_zeichnen/term.py` – Funktionsterme einlesen und auswerten
 - `src/funktionen_zeichnen/datei.py` – Diagramme als TOML speichern und laden
-- `src/funktionen_zeichnen/__main__.py` – Kommandozeile
+- `src/funktionen_zeichnen/__main__.py` – Start (Oberfläche oder `--export`)
+- `src/funktionen_zeichnen/gui/` – Oberfläche: `hauptfenster.py`, `eigenschaften.py`, `vorschau.py`, `eingaben.py`
 - `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen)
 - `tests/` – automatische Tests
