@@ -127,10 +127,11 @@ class FarbKnopf(QPushButton):
 
     def _setze(self, farbe: str) -> None:
         self.farbe = QColor(farbe).name()
-        self.setStyleSheet(f"background: {self.farbe}; border: 1px solid #555; min-height: 20px;")
+        # Selektor nur für den Knopf selbst – sonst erbt der Farbdialog die Hintergrundfarbe
+        self.setStyleSheet(f"FarbKnopf {{ background: {self.farbe}; border: 1px solid #555; min-height: 20px; }}")
 
     def _waehlen(self) -> None:
-        neu = QColorDialog.getColor(QColor(self.farbe), self, "Farbe wählen")
+        neu = QColorDialog.getColor(QColor(self.farbe), self.window(), "Farbe wählen")
         if neu.isValid():
             self._setze(neu.name())
             self.farbe_geaendert.emit(self.farbe)

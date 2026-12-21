@@ -99,6 +99,7 @@ class KoordinatenFormular(Formular):
     def __init__(self, d: Diagramm):
         super().__init__("Koordinatensystem")
         self.d = d
+        self.felder: list[tuple] = []  # (Feld, Achse, Attribut) – für aktualisieren()
         raster = QGridLayout()
         for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung"]):
             raster.addWidget(QLabel(kopf), 0, spalte)
@@ -108,10 +109,13 @@ class KoordinatenFormular(Formular):
                 feld = Zahl(getattr(achse, attr))
                 feld.valueChanged.connect(lambda w, a=achse, n=attr: self._setze(a, n, w))
                 raster.addWidget(feld, zeile, spalte)
+                self.felder.append((feld, achse, attr))
             schritt = SchrittZahl(achse.schritt)
+            self.felder.append((schritt, achse, "schritt"))
             schritt.valueChanged.connect(lambda w, a=achse: self._setze(a, "schritt", w))
             raster.addWidget(schritt, zeile, 3)
             unter = SchrittZahl(achse.subschritt or 0, null_erlaubt=True)
+            self.felder.append((unter, achse, "subschritt"))
             unter.setSpecialValueText("keine")
             unter.valueChanged.connect(lambda w, a=achse: self._setze(a, "subschritt", w or None))
             raster.addWidget(unter, zeile, 4)
@@ -131,6 +135,13 @@ class KoordinatenFormular(Formular):
         erweitert.form.addRow(hinweis("Gleiche Werte bei x und y ergeben ein quadratisches Gitter – "
                                       "auch wenn die Schritte verschieden sind (z. B. 1 und 10)."))
         self.aussen.addWidget(erweitert)
+
+    def aktualisieren(self) -> None:
+        """Felder nach Zoomen/Verschieben mit der Maus auf den neuen Stand bringen."""
+        for feld, achse, attr in self.felder:
+            feld.blockSignals(True)
+            feld.setValue(getattr(achse, attr) or 0)
+            feld.blockSignals(False)
 
 
 # ---------------------------------------------------------------------------- feste Ebenen

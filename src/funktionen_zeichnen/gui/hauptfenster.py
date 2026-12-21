@@ -6,8 +6,10 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QLocale, QMimeData, QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
+import tomllib
+
+from PySide6.QtCore import QByteArray, QLibraryInfo, QLocale, QMimeData, QSettings, Qt, QTimer, QTranslator
+from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -28,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..datei import DateiFehler, laden, speichern_toml
+from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
 from ..diagramm import Achse, Diagramm, Funktion, Punkt, Steigungsdreieck, Winkel, _gerade_m_b
 from .eigenschaften import KoordinatenFormular, formular_fuer
 from .vorschau import Vorschau, pruefe_groesse
@@ -74,6 +76,11 @@ class Hauptfenster(QMainWindow):
         self.d: Diagramm = neues_diagramm()
         self.pfad: Path | None = None
         self.geaendert = False
+        self._verlauf: list[str] = []  # Zustände als TOML-Text für Rückgängig/Wiederholen
+        self._verlauf_pos = -1
+        self._gespeichert = ""
+        self._verlauf_timer = QTimer(self, singleShot=True, interval=400)
+        self._verlauf_timer.timeout.connect(self._verlauf_merken)
 
         self._werkzeugleiste()
 
@@ -84,8 +91,12 @@ class Hauptfenster(QMainWindow):
         self.liste.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.liste.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.liste.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._nach_ziehen))
+        entf = QShortcut(QKeySequence.StandardKey.Delete, self.liste)
+        entf.setContext(Qt.ShortcutContext.WidgetShortcut)
+        entf.activated.connect(self.entfernen)
         knoepfe = QHBoxLayout()
         self.knopf_funktion = QPushButton("+ Funktion")
+        self.knopf_funktion.setToolTip("Neue Funktion (Strg+F)")
         self.knopf_funktion.clicked.connect(self.funktion_hinzufuegen)
         self.knopf_element = QToolButton(text="+ Element")
         self.knopf_element.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -133,6 +144,7 @@ class Hauptfenster(QMainWindow):
         links_layout.addWidget(unten, 1)
 
         self.vorschau = Vorschau()
+        self.vorschau.bereich_geaendert.connect(self._bereich_per_maus)
         haupt = QSplitter()
         haupt.addWidget(links)
         haupt.addWidget(self.vorschau)
@@ -158,6 +170,9 @@ class Hauptfenster(QMainWindow):
             None,
             ("Exportieren …", QKeySequence("Ctrl+E"), self.exportieren),
             ("Kopieren", QKeySequence("Ctrl+Shift+C"), self.kopieren),
+            None,
+            ("Rückgängig", QKeySequence.StandardKey.Undo, self.rueckgaengig),
+            ("Wiederholen", QKeySequence.StandardKey.Redo, self.wiederholen),
         ]
         for eintrag in aktionen:
             if eintrag is None:
@@ -169,19 +184,33 @@ class Hauptfenster(QMainWindow):
             aktion.setToolTip(f"{text.rstrip(' …')} ({QKeySequence(taste).toString(QKeySequence.SequenceFormat.NativeText)})")
             aktion.triggered.connect(funktion)
             leiste.addAction(aktion)
+        # Kürzel ohne eigenen Knopf
+        for taste, funktion in (("Ctrl+F", self.funktion_hinzufuegen), ("Ctrl+P", self.punkt_hinzufuegen),
+                                ("Ctrl+0", self.vorschau_zuruecksetzen)):
+            aktion = QAction(self, shortcut=QKeySequence(taste))
+            aktion.triggered.connect(funktion)
+            self.addAction(aktion)
 
-    def _diagramm_setzen(self, d: Diagramm, pfad: Path | None) -> None:
+    def _diagramm_setzen(self, d: Diagramm, pfad: Path | None, auswahl_id: str | None = None,
+                         verlauf_neu: bool = True) -> None:
         self.d, self.pfad = d, pfad
         while self.koordinaten_platz.count():
             alt = self.koordinaten_platz.takeAt(0).widget()
             if alt:
                 alt.deleteLater()
-        koordinaten = KoordinatenFormular(d)
-        koordinaten.geaendert.connect(self._etwas_geaendert)
-        self.koordinaten_platz.addWidget(koordinaten)
+        self.koordinaten = KoordinatenFormular(d)
+        self.koordinaten.geaendert.connect(self._etwas_geaendert)
+        self.koordinaten_platz.addWidget(self.koordinaten)
         funktionen = d.funktionen
-        self._liste_fuellen(auswahl=funktionen[-1] if funktionen else "gitter")
-        self._markieren(False)
+        auswahl = funktionen[-1] if funktionen else "gitter"
+        if auswahl_id is not None:
+            auswahl = next((e for e in d.ebenen if (e if isinstance(e, str) else e.id) == auswahl_id), auswahl)
+        self._liste_fuellen(auswahl=auswahl)
+        if verlauf_neu:
+            self._verlauf = [toml_text(d)]
+            self._verlauf_pos = 0
+            self._gespeichert = self._verlauf[0]
+            self._markieren(False)
         self.vorschau.zeichnen(d)
 
     def _liste_fuellen(self, auswahl=None) -> None:
@@ -225,6 +254,54 @@ class Hauptfenster(QMainWindow):
             item.setText(anzeige_name(e))
         self._markieren(True)
         self.vorschau.zeichnen(self.d)
+        self._verlauf_timer.start()
+
+    def _bereich_per_maus(self) -> None:
+        self.koordinaten.aktualisieren()
+        self._etwas_geaendert()
+
+    def vorschau_zuruecksetzen(self) -> None:
+        """Strg+0: Standardbereich −5 … 5 mit Schritt 1."""
+        for achse in (self.d.x, self.d.y):
+            achse.start, achse.ende, achse.schritt = -5, 5, 1
+            achse.subschritt, achse.beschriftung_schritt = 0.5, None
+        self._bereich_per_maus()
+
+    # ------------------------------------------------------------------ Rückgängig
+
+    def _verlauf_merken(self) -> None:
+        try:
+            text = toml_text(self.d)
+        except Exception:
+            return
+        if self._verlauf and text == self._verlauf[self._verlauf_pos]:
+            return
+        del self._verlauf[self._verlauf_pos + 1:]
+        self._verlauf.append(text)
+        del self._verlauf[:-200]  # höchstens 200 Schritte
+        self._verlauf_pos = len(self._verlauf) - 1
+
+    def _verlauf_springen(self, richtung: int) -> None:
+        if self._verlauf_timer.isActive():  # letzte Änderung zuerst festhalten
+            self._verlauf_timer.stop()
+            self._verlauf_merken()
+        neu = self._verlauf_pos + richtung
+        if not 0 <= neu < len(self._verlauf):
+            self.statusBar().showMessage("Nichts mehr rückgängig zu machen" if richtung < 0
+                                         else "Nichts zu wiederholen", 2000)
+            return
+        self._verlauf_pos = neu
+        e = self._element(self.liste.currentRow())
+        auswahl_id = e if isinstance(e, str) else getattr(e, "id", None)
+        d = aus_dict(tomllib.loads(self._verlauf[neu]))
+        self._diagramm_setzen(d, self.pfad, auswahl_id=auswahl_id, verlauf_neu=False)
+        self._markieren(self._verlauf[neu] != self._gespeichert)
+
+    def rueckgaengig(self) -> None:
+        self._verlauf_springen(-1)
+
+    def wiederholen(self) -> None:
+        self._verlauf_springen(+1)
 
     def funktion_hinzufuegen(self) -> None:
         f = self.d.funktion("x")
@@ -395,6 +472,7 @@ class Hauptfenster(QMainWindow):
         except (DateiFehler, OSError) as fehler:
             QMessageBox.warning(self, PROGRAMM, f"Speichern fehlgeschlagen:\n\n{fehler}")
             return False
+        self._gespeichert = toml_text(self.d)
         self._markieren(False)
         return True
 
@@ -474,6 +552,9 @@ def main(argv: list[str] | None = None) -> int:
     QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName(PROGRAMM)
+    uebersetzung = QTranslator(app)  # deutsche Texte in Qt-Dialogen (Farbwahl, Dateiauswahl …)
+    if uebersetzung.load("qtbase_de", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(uebersetzung)
     fenster = Hauptfenster()
     if len(argv) > 1 and Path(argv[1]).suffix == ".toml":
         fenster.oeffnen(argv[1])

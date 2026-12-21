@@ -720,13 +720,28 @@ class Diagramm:
 
     def bild_bytes(self, format: str = "svg", dpi: float = 300) -> bytes:
         """Das fertige Bild als Bytes (svg, pdf oder png) – für Vorschau und Zwischenablage."""
+        return self.bild_mit_lage(format, dpi)[0]
+
+    def bild_mit_lage(self, format: str = "png", dpi: float = 100) -> tuple[bytes, tuple[float, float, float, float]]:
+        """Bild und Lage des Zeichenbereichs darin (links, oben, Breite, Höhe als Anteile des Bildes).
+
+        Die Vorschau braucht die Lage, um Mausposition und Koordinaten ineinander umzurechnen.
+        """
         if format not in ("svg", "pdf", "png"):
             raise ValueError(f"Unbekanntes Bildformat {format!r} (möglich: svg, pdf, png)")
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
         puffer = io.BytesIO()
         with matplotlib.rc_context(self._rc()):
             fig = self._zeichne()
-            fig.savefig(puffer, format=format, dpi=dpi, bbox_inches="tight", pad_inches=0.1)
-        return puffer.getvalue()
+            FigureCanvasAgg(fig)
+            renderer = fig.canvas.get_renderer()
+            rahmen = fig.get_tightbbox(renderer).padded(0.1)  # in Zoll, wie bbox_inches="tight"
+            achsen = fig.axes[0].get_window_extent(renderer).transformed(fig.dpi_scale_trans.inverted())
+            fig.savefig(puffer, format=format, dpi=dpi, bbox_inches=rahmen)
+        lage = ((achsen.x0 - rahmen.x0) / rahmen.width, (rahmen.y1 - achsen.y1) / rahmen.height,
+                achsen.width / rahmen.width, achsen.height / rahmen.height)
+        return puffer.getvalue(), lage
 
     def als_toml(self, pfad: str | Path) -> Path:
         """Speichert die Definition des Diagramms als TOML-Datei (zum späteren Weiterbearbeiten)."""

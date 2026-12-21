@@ -39,6 +39,18 @@ Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. „+ Funktion“ u
 Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel). **Exportieren** speichert SVG (Standard), PDF oder PNG,
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
 
+In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sich an),
+**Ziehen** verschiebt den Ausschnitt (rastet am Gitter ein).
+
+| Tasten | Wirkung |
+|---|---|
+| Strg+Z / Strg+Y | Rückgängig / Wiederholen (auch Zoomen und Verschieben) |
+| Strg+F / Strg+P | neue Funktion / neuer Punkt |
+| Entf | gewählte Ebene entfernen (in der Ebenenliste) |
+| Strg+0 | Bereich auf −5 … 5 zurücksetzen |
+| Strg+N / Strg+O / Strg+S / Strg+Umschalt+S | Neu / Öffnen / Speichern / Speichern unter |
+| Strg+E / Strg+Umschalt+C | Exportieren / Kopieren |
+
 ## Diagramm-Dateien (TOML)
 
 Ein Diagramm wird in einer Textdatei mit festem Aufbau definiert, z. B. `beispiele/geraden.toml`.
@@ -61,6 +73,17 @@ python3 -m venv .venv
 .venv/bin/python beispiele/mathe.py      # Ergebnis landet in ausgabe/
 .venv/bin/python -m pytest               # automatische Tests
 ```
+
+## Fertige Programme (Windows, macOS, Linux)
+
+Werden von GitHub Actions gebaut (`.github/workflows/programme-bauen.yml`, Startpunkt `packaging/start.py`):
+
+- per Hand: Reiter **Actions** → „Programme bauen“ → **Run workflow**; danach im Lauf unter „Artifacts“ herunterladen
+  (oder im Terminal: `gh workflow run programme-bauen.yml`)
+- bei einem Versions-Tag (`git tag v0.2.0 && git push --tags`): zusätzlich als **Release**
+
+Nicht bei jedem Push, weil macOS- und Windows-Minuten bei privaten Repositories mehrfach zählen.
+Die macOS-App ist nicht signiert: beim ersten Start Rechtsklick → „Öffnen“. Sie ist für Apple-Silicon-Macs (M1 und neuer).
 
 ## Kurzbeispiel
 

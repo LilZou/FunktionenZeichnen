@@ -160,3 +160,58 @@ def test_ziehen_uebernimmt_reihenfolge(fenster):
     fenster._nach_ziehen()
     assert fenster.d.ebenen[0] is g
     assert fenster.d.funktionen == [g, f]
+
+
+def test_zoomen_passt_schritte_an_und_bleibt_rund(fenster):
+    d = fenster.d                                   # −5 … 5, Schritt 1, Unterteilung 0,5
+    v = fenster.vorschau
+    v.diagramm = d
+    for _ in range(6):
+        v.zoomen(1.2, (0, 0))                       # herauszoomen
+    assert d.x.ende - d.x.start > 20
+    assert d.x.schritt in (2, 2.5, 5)               # Gitter wird gröber statt riesig
+    assert d.x.start % d.x.subschritt == 0 and d.x.ende % d.x.subschritt == 0
+    for _ in range(12):
+        v.zoomen(1 / 1.2, (0, 0))                   # wieder hinein
+    assert d.x.ende - d.x.start < 10 and d.x.schritt < 1
+    assert fenster.koordinaten.felder[2][0].value() == d.x.schritt  # Felder zeigen den neuen Stand
+
+
+def test_verschieben_rastet_ein(fenster):
+    d = fenster.d
+    v = fenster.vorschau
+    v.diagramm = d
+    v.verschieben(1.3, -0.2, (-5, 5, -5, 5))         # Unterteilung 0,5 → 1,5 und 0
+    assert (d.x.start, d.x.ende, d.y.start, d.y.ende) == (-3.5, 6.5, -5, 5)
+
+
+def test_maus_koordinaten(fenster):
+    fenster.resize(1000, 700)
+    fenster.show()
+    fenster.vorschau.jetzt_zeichnen()
+    from PySide6.QtCore import QPointF
+    links, oben, breite, hoehe = fenster.vorschau._zeichenbereich_pixel()
+    x, y = fenster.vorschau.koordinaten(QPointF(links + breite / 2, oben + hoehe / 2))
+    assert x == pytest.approx(0, abs=0.05) and y == pytest.approx(0, abs=0.05)
+    x, y = fenster.vorschau.koordinaten(QPointF(links, oben))
+    assert x == pytest.approx(-5, abs=0.05) and y == pytest.approx(5, abs=0.05)
+
+
+def test_rueckgaengig_und_wiederholen(fenster):
+    fenster.funktion_hinzufuegen()
+    fenster._verlauf_merken()
+    f = fenster.d.funktionen[0]
+    fenster.eigenschaften.widget()._term_aendern("x^2")
+    fenster._verlauf_merken()
+    fenster.d.x.ende = 8
+    fenster._etwas_geaendert()
+    fenster.rueckgaengig()                          # x-Bereich zurück
+    assert fenster.d.x.ende == 5 and fenster.d.funktionen[0].term == "x^2"
+    fenster.rueckgaengig()                          # Term zurück
+    assert fenster.d.funktionen[0].term == "x"
+    assert fenster.liste.currentItem().text() == "f(x) = x"   # Auswahl bleibt bei f
+    fenster.rueckgaengig()                          # Funktion weg
+    assert fenster.d.funktionen == [] and not fenster.geaendert
+    fenster.wiederholen()
+    fenster.wiederholen()
+    assert fenster.d.funktionen[0].term == "x^2" and fenster.geaendert
