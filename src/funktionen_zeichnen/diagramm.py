@@ -108,6 +108,8 @@ class Kreis:
     staerke_pt: float = 1.2
     linienstil: str = "-"
     fuellen: bool = False
+    name: str | None = None  # z. B. k oder s_1 – erscheint in der Ebenenliste
+    name_anzeigen: bool = False  # Namen auch im Bild zeigen
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None
 
@@ -199,7 +201,25 @@ class Strecke:
     farbe: str = "black"
     staerke_pt: float = 1.0
     linienstil: str = "-"
+    name: str | None = None  # z. B. k oder s_1 – erscheint in der Ebenenliste
+    name_anzeigen: bool = False  # Namen auch im Bild zeigen
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
+    id: str | None = None
+
+
+@dataclass
+class Flaeche:
+    """Fläche zwischen einer Funktion und der x-Achse oder zwischen zwei Funktionen (Integral)."""
+    oben: Funktion | None = None
+    unten: Funktion | None = None  # None: x-Achse
+    von: float = 0.0
+    bis: float = 1.0
+    farbe: str | None = None  # None: Farbe der Funktion `oben`
+    deckkraft: float = 0.25
+    schraffur: bool = False  # zusätzlich schraffieren (gut für Schwarz-Weiß-Druck)
+    # Beschriftung: "" keine, "inhalt" A = 4,5, "integral" ∫ f(x) dx mit Grenzen, sonst eigener Text
+    beschriftung: str = ""
+    sichtbar: bool = True
     id: str | None = None
 
 
@@ -293,10 +313,10 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
-               Kreis: "kreis", Strecke: "strecke"}
+               Kreis: "kreis", Strecke: "strecke", Flaeche: "flaeche"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6, Flaeche: 1}
 
 
 def _rang(e) -> int:
@@ -314,10 +334,24 @@ def ebenen_name(e) -> str:
     if isinstance(e, Steigungsdreieck):
         return f"Steigungsdreieck an {e.funktion.beschriftung or e.funktion.term}"
     if isinstance(e, Kreis):
-        return f"Kreis {e.id}"
+        return f"Kreis {e.name or e.id}"
     if isinstance(e, Strecke):
-        return f"Strecke {e.id}"
+        return f"Strecke {e.name or e.id}"
+    if isinstance(e, Flaeche):
+        return flaechen_text(e)
     return f"Winkel {e.beschriftung or ''}".strip()
+
+
+def _name_formel(name: str) -> str:
+    """Name kursiv wie in der Mathematik: s_1 → $s_1$ (Text mit $ bleibt unverändert)."""
+    return name if "$" in name else f"${name}$"
+
+
+def flaechen_text(e: "Flaeche") -> str:
+    oben = e.oben.id if e.oben else "?"
+    if e.unten is None:
+        return f"Fläche unter {oben} von {zahl_text(e.von)} bis {zahl_text(e.bis)}"
+    return f"Fläche zwischen {oben} und {e.unten.id} von {zahl_text(e.von)} bis {zahl_text(e.bis)}"
 
 
 def _gerade_m_b(f: Funktion, funktionen=None) -> tuple[float, float]:
@@ -395,6 +429,10 @@ class Diagramm:
     @property
     def strecken(self) -> list[Strecke]:
         return [e for e in self.ebenen if isinstance(e, Strecke)]
+
+    @property
+    def flaechen(self) -> list[Flaeche]:
+        return [e for e in self.ebenen if isinstance(e, Flaeche)]
 
     def _index(self, element) -> int:
         for i, e in enumerate(self.ebenen):
@@ -510,6 +548,42 @@ class Diagramm:
         self.strecken_punkte(s)  # Fehler sofort melden
         self._einfuegen(s)
         return s
+
+    def flaeche(self, oben: Funktion, von: float, bis: float, unten: Funktion | None = None,
+                **einstellungen) -> Flaeche:
+        """Fläche zwischen `oben` und der x-Achse (oder der Funktion `unten`) von `von` bis `bis`."""
+        fl = Flaeche(oben, unten, von, bis, **einstellungen)
+        self._einfuegen(fl)
+        return fl
+
+    def schnittstellen(self, f: Funktion, g: Funktion | None, von: float, bis: float) -> list[float]:
+        """x-Werte, an denen sich f und g (bzw. f und die x-Achse) im Intervall schneiden."""
+        xs = np.linspace(von, bis, 4001)
+        werte_f = self.werte(f)
+        werte_g = self.werte(g) if g is not None else (lambda x: np.zeros_like(x))
+        diff = werte_f(xs) - werte_g(xs)
+        ergebnis = [float(x) for x, d in zip(xs, diff) if d == 0]
+        for i in np.nonzero(np.isfinite(diff[:-1]) & np.isfinite(diff[1:]) & (diff[:-1] * diff[1:] < 0))[0]:
+            a, b = xs[i], xs[i + 1]
+            if abs(diff[i] - diff[i + 1]) > 1e3 * (abs(diff[i]) + abs(diff[i + 1]) + 1):
+                continue  # Polstelle, kein Schnittpunkt
+            for _ in range(50):
+                m = (a + b) / 2
+                dm = float(werte_f(np.array([m]))[0] - werte_g(np.array([m]))[0])
+                if np.sign(dm) == np.sign(diff[i]):
+                    a = m
+                else:
+                    b = m
+            ergebnis.append(round((a + b) / 2, 9))
+        return sorted(ergebnis)
+
+    def flaecheninhalt(self, fl: Flaeche) -> float:
+        """Flächeninhalt (immer positiv, auch wenn sich die Kurven schneiden)."""
+        xs = np.linspace(min(fl.von, fl.bis), max(fl.von, fl.bis), 4001)
+        y1 = self.werte(fl.oben)(xs)
+        y2 = self.werte(fl.unten)(xs) if fl.unten is not None else np.zeros_like(xs)
+        abstand = np.abs(y1 - y2)
+        return float(np.sum((abstand[1:] + abstand[:-1]) / 2 * np.diff(xs)))
 
     def kreiswinkel(self, kreis: Kreis, grad: float, **einstellungen) -> Winkel:
         """Winkel am Kreismittelpunkt von der positiven x-Richtung bis `grad`."""
@@ -678,7 +752,7 @@ class Diagramm:
             "gitter": self._gitter, "achsen": self._achsen,
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
-            Kreis: self._kreis, Strecke: self._strecke,
+            Kreis: self._kreis, Strecke: self._strecke, Flaeche: self._flaeche,
         }
         for nummer, e in enumerate(self.ebenen):
             z = 10 * (nummer + 1)  # jede Ebene hat 10 Stufen Platz für ihre Teile
@@ -837,8 +911,18 @@ class Diagramm:
             xb = f.beschriftung_x if f.beschriftung_x is not None else von + 0.85 * (bis - von)
             yb = float(werte(np.array([xb]))[0])
             if self._im_bereich(xb, yb):
-                ax.annotate(f.beschriftung, (xb, yb), xytext=(4, 4), textcoords="offset points",
-                            color=farbe, ha="left", va="bottom", zorder=z + 3)
+                # Beschriftung neben die Kurve setzen – auf der oberen Seite, senkrecht zur Kurve
+                # (auf dem Papier gemessen), damit sie auch bei steilen Kurven nicht auf der Linie liegt
+                h = 1e-4 * max(abs(bis - von), 1e-6)
+                links, rechts = (float(v) for v in werte(np.array([xb - h, xb + h])))
+                steigung = (rechts - links) / (2 * h) if math.isfinite(rechts - links) else 0.0
+                m = steigung * self._mm_pro_y() / self._mm_pro_x()
+                nx, ny = -m / math.hypot(1, m), 1 / math.hypot(1, m)
+                abstand_pt = 2.2 * 72 / 25.4
+                ha = "right" if nx < -0.35 else "left" if nx > 0.35 else "center"
+                va = "bottom" if ny > 0.35 else "center"
+                ax.annotate(f.beschriftung, (xb, yb), xytext=(nx * abstand_pt, ny * abstand_pt),
+                            textcoords="offset points", color=farbe, ha=ha, va=va, zorder=z + 3)
 
     # ------------------------------------------------------------------ Zusätze
 
@@ -859,11 +943,67 @@ class Diagramm:
         if k.fuellen:
             ax.fill(xs, ys, color=k.farbe, alpha=0.08, linewidth=0, zorder=z)
         self._linienzug(ax, xs, ys, z + 1, color=k.farbe, linewidth=k.staerke_pt, linestyle=k.linienstil)
+        if k.name and k.name_anzeigen:  # Name außen oben rechts am Kreis (bei 45°)
+            px, py = self.kreis_punkt(k, 45)
+            if self._im_bereich(px, py):
+                self._text_neben(ax, px, py, _name_formel(k.name), "oben rechts", k.farbe, z + 2, 1.0)
 
     def _strecke(self, ax, s: Strecke, z: float) -> None:
         (x1, y1), (x2, y2) = self.strecken_punkte(s)
         self._linienzug(ax, [x1, x2], [y1, y2], z, color=s.farbe, linewidth=s.staerke_pt,
                         linestyle=s.linienstil, solid_capstyle="round")
+        if s.name and s.name_anzeigen:  # Name neben die Mitte, senkrecht zur Strecke (auf dem Papier)
+            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            if self._im_bereich(mx, my):
+                dx, dy = (x2 - x1) * self._mm_pro_x(), (y2 - y1) * self._mm_pro_y()
+                laenge = math.hypot(dx, dy) or 1.0
+                nx, ny = -dy / laenge, dx / laenge
+                if ny < 0 or (ny == 0 and nx > 0):
+                    nx, ny = -nx, -ny  # Seite oberhalb bzw. links der Strecke
+                ax.text(mx + self._mm_x(2.2 * nx), my + self._mm_y(2.2 * ny), _name_formel(s.name),
+                        ha="right" if nx < -0.35 else "left" if nx > 0.35 else "center",
+                        va="bottom" if ny > 0.35 else "top" if ny < -0.35 else "center",
+                        color=s.farbe, zorder=z + 1, clip_on=False)
+
+    def _flaeche(self, ax, fl: Flaeche, z: float) -> None:
+        if fl.oben is None:
+            return
+        von, bis = sorted((fl.von, fl.bis))
+        xs = np.linspace(von, bis, 1201)
+        y1 = self.werte(fl.oben)(xs)
+        y2 = self.werte(fl.unten)(xs) if fl.unten is not None else np.zeros_like(xs)
+        # selbst auf den Zeichenbereich begrenzen (SVG-Betrachter ohne clipPath)
+        im_x = (xs >= self.x.start) & (xs <= self.x.ende)
+        if not im_x.any():
+            return
+        xs, y1, y2 = xs[im_x], np.clip(y1[im_x], self.y.start, self.y.ende), np.clip(y2[im_x], self.y.start, self.y.ende)
+        farbe = fl.farbe or self._farbe(fl.oben)
+        ax.fill_between(xs, y1, y2, where=np.isfinite(y1) & np.isfinite(y2), color=farbe,
+                        alpha=fl.deckkraft, linewidth=0, zorder=z, clip_on=False)
+        if fl.schraffur:
+            ax.fill_between(xs, y1, y2, where=np.isfinite(y1) & np.isfinite(y2), facecolor="none",
+                            edgecolor=farbe, hatch="///", linewidth=0, zorder=z + 1, clip_on=False)
+        text = self.flaechen_beschriftung(fl)
+        if text:
+            gewicht = np.nan_to_num(np.abs(y1 - y2))
+            if gewicht.sum() > 0:  # in den Schwerpunkt der Fläche
+                sx = float(np.sum(xs * gewicht) / gewicht.sum())
+                sy = float(np.sum((y1 + y2) / 2 * gewicht) / gewicht.sum())
+                # Fläche liegt ganz hinten, ihre Beschriftung aber vor allem anderen
+                ax.text(sx, sy, text, ha="center", va="center", color="black", zorder=10_000, clip_on=False,
+                        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.75))
+
+    def flaechen_beschriftung(self, fl: Flaeche) -> str:
+        if not fl.beschriftung:
+            return ""
+        if fl.beschriftung == "inhalt":
+            return rf"$A \approx {zahl_text(round(self.flaecheninhalt(fl), 2)).replace(',', '{,}')}$"
+        if fl.beschriftung == "integral":
+            a, b = (self.zahl_beschriftung(self.x, w).strip("$") for w in (fl.von, fl.bis))
+            a, b = (t.replace(",", "{,}") for t in (a, b))
+            innen = f"{fl.oben.id}(x)" if fl.unten is None else f"({fl.oben.id}(x) - {fl.unten.id}(x))"
+            return rf"$\int_{{{a}}}^{{{b}}} {innen}\,dx$"
+        return fl.beschriftung
 
     def punkt_lage(self, p: Punkt) -> tuple[float, float]:
         if p.kreis is not None:
@@ -933,10 +1073,10 @@ class Diagramm:
         innen_oben = (y2 > y1) if d.form == "unten" else (y1 > y2)  # liegt das Dreieck über der waagrechten Kathete?
         innen_rechts = (x1 > x2) if d.form == "unten" else (x2 > x1)
         if d.beschriftung_dx:
-            text = zahl_text(dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
+            text = self.zahl_beschriftung(self.x, dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
             self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2)
         if d.beschriftung_dy:
-            text = zahl_text(dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
+            text = self.zahl_beschriftung(self.y, dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
             self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, z + 5, 1.2)
 
     def _winkel(self, ax, w: Winkel, z: float) -> None:

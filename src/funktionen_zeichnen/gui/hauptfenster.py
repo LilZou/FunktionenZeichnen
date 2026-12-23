@@ -32,7 +32,8 @@ from PySide6.QtWidgets import (
 
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import Achse, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel, _gerade_m_b
+from ..diagramm import (Achse, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
+                        _gerade_m_b, flaechen_text)
 from ..term import bezug_muster
 from .eigenschaften import KoordinatenFormular, formular_fuer
 from .vorschau import Vorschau, pruefe_groesse
@@ -67,9 +68,11 @@ def anzeige_name(e) -> str:
     if isinstance(e, Winkel):
         return f"Winkel {lesbar(e.beschriftung) or e.id}"
     if isinstance(e, Kreis):
-        return f"Kreis {e.id}"
+        return f"Kreis {lesbar(e.name) or e.id}"
     if isinstance(e, Strecke):
-        return f"Strecke {e.id}"
+        return f"Strecke {lesbar(e.name) or e.id}"
+    if isinstance(e, Flaeche):
+        return flaechen_text(e)
     return str(e)
 
 
@@ -122,7 +125,9 @@ class Hauptfenster(QMainWindow):
                                ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen),
                                ("Kreis", self.kreis_hinzufuegen),
                                ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
-                               ("Strecke", self.strecke_hinzufuegen)):
+                               ("Strecke", self.strecke_hinzufuegen),
+                               None,
+                               ("Fläche (Integral)", self.flaeche_hinzufuegen)):
             if eintrag is None:
                 menue.addSeparator()
                 continue
@@ -541,6 +546,26 @@ class Hauptfenster(QMainWindow):
             s = self.d.strecke(punkt1=(x1, 0.0), punkt2=(x2, self.d.y.schritt))
         self._neues_element(s)
 
+    def flaeche_hinzufuegen(self) -> None:
+        """Fläche unter der zuletzt angelegten Funktion – zwischen zwei Nullstellen, falls es sie gibt."""
+        funktionen = [f for f in self.d.funktionen if f.sichtbar]
+        if not funktionen:
+            self._hinweis("Bitte zuerst eine Funktion anlegen.")
+            return
+        f = funktionen[-1]
+        x = self.d.x
+        try:
+            stellen = self.d.schnittstellen(f, None, x.start, x.ende)
+        except (ValueError, TypeError):
+            stellen = []
+        if len(stellen) >= 2:
+            mitte = (x.start + x.ende) / 2
+            paare = list(zip(stellen[:-1], stellen[1:]))
+            von, bis = min(paare, key=lambda p: abs((p[0] + p[1]) / 2 - mitte))
+        else:
+            von, bis = self._runde_stelle(0.3), self._runde_stelle(0.6)
+        self._neues_element(self.d.flaeche(f, round(von, 6), round(bis, 6)))
+
     def _nach_ziehen(self) -> None:
         """Nach Drag & Drop: Reihenfolge der Liste ins Diagramm übernehmen."""
         neu = [self.liste.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.liste.count())]
@@ -705,6 +730,8 @@ def _haengt_ab(a, e) -> bool:
         return a.funktion is e
     if isinstance(a, Winkel):
         return any(g is e for g in a.geraden) or a.kreis is e
+    if isinstance(a, Flaeche):
+        return a.oben is e or a.unten is e
     if isinstance(a, Strecke):
         return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2"))
     if isinstance(a, Funktion) and isinstance(e, Funktion) and a is not e and isinstance(a.term, str) and e.id:

@@ -168,6 +168,16 @@ Stammfunktion von f mit C = 0 – aber nur, wenn es eine Funktion f gibt; sonst 
 Name (z. B. eine Gewinnfunktion G ohne g). Wo es keine geschlossene Stammfunktion gibt
 (z. B. e^(x²)), wird numerisch mit F(0) = 0 integriert. Im Funktionsformular erzeugt
 „Ableitung / Stammfunktion zeichnen“ die passende neue Funktion mit einem Klick.
+
+**Flächen (Integrale):** „+ Element → Fläche (Integral)“ färbt die Fläche zwischen einer Funktion
+und der x-Achse oder zwischen zwei Funktionen. „Grenzen an die Schnittstellen setzen“ sucht die
+Schnittpunkte im Bild. Beschriftung wahlweise mit dem Flächeninhalt (A ≈ …), dem Integral mit
+Grenzen oder eigenem Text; Schraffur für den Schwarz-Weiß-Druck.
+In Python: `d.flaeche(f, -2, 2)`, `d.flaeche(f, -2, 1, unten=g, beschriftung="integral")`.
+
+Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), der in der Ebenenliste
+steht und auf Wunsch auch im Bild. Bei einer x-Achse in Vielfachen von π beschriftet das
+Steigungsdreieck Δx ebenfalls mit π (z. B. π/2).
 Mit dem **Häkchen** in der Ebenenliste lässt sich jede Ebene ausblenden: Sie wird nicht gezeichnet
 (auch nicht beim Exportieren/Kopieren), bleibt aber erhalten – praktisch, um nur die verschobene
 Funktion g(x) = f(x-2) zu zeigen. In Python: `d.funktion("x^2", sichtbar=False)`.

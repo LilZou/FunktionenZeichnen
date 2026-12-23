@@ -413,3 +413,42 @@ def test_untergitter_bleibt_quadratisch(fenster):
     for _ in range(6):
         fenster.vorschau.zoomen(1.3)
         assert d.x.schritt / d.x.subschritt == pytest.approx(d.y.schritt / d.y.subschritt)
+
+
+def test_flaeche_und_namen_in_der_oberflaeche(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import FlaecheFormular, KreisFormular
+    from funktionen_zeichnen.gui.hauptfenster import _haengt_ab
+
+    fenster.funktion_hinzufuegen()
+    f = fenster.d.funktionen[0]
+    fenster.eigenschaften.widget()._term_aendern("-x^2+4")
+    fenster.flaeche_hinzufuegen()
+    fl = fenster.d.flaechen[0]
+    assert (fl.von, fl.bis) == pytest.approx((-2, 2)) and fl.oben is f
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, FlaecheFormular)
+    fl.von, fl.bis = 0.5, 1.0
+    formular._schnittstellen()
+    assert (fl.von, fl.bis) == pytest.approx((-2, 2))
+    assert _haengt_ab(fl, f)
+    assert fenster.liste.currentItem().text().startswith("Fläche unter f")
+
+    fenster.kreis_hinzufuegen()
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, KreisFormular)
+    feld = formular.findChild(QtWidgets.QLineEdit)
+    feld.setText("k_1")
+    feld.textEdited.emit("k_1")
+    assert fenster.d.kreise[0].name == "k_1"
+    assert "Kreis k" in fenster.liste.currentItem().text()
+
+
+def test_alles_zeigen_nach_hineinzoomen_kein_millimeterpapier(fenster):
+    fenster.funktion_hinzufuegen()
+    fenster.eigenschaften.widget()._term_aendern("-3x^3+27x")
+    for _ in range(8):
+        fenster.vorschau.zoomen(1 / 1.3, (0, 0))
+    fenster.alles_zeigen()
+    d = fenster.d
+    assert d.x.schritt / d.x.subschritt in (2, 4, 5, 10)
+    assert d.x.schritt / d.x.subschritt == pytest.approx(d.y.schritt / d.y.subschritt)

@@ -34,6 +34,7 @@ from .diagramm import (
     Diagramm,
     Funktion,
     Gitter,
+    Flaeche,
     Kreis,
     Pfeil,
     Punkt,
@@ -50,8 +51,8 @@ VERSION = 1
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
 # Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
 _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
-             "winkel": Winkel, "strecke": Strecke}
-_VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2"}
+             "winkel": Winkel, "strecke": Strecke, "flaeche": Flaeche}
+_VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
 _PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt"}
 # Zahlen, die in der Datei auch als Text stehen dürfen, z. B. "3pi/2" (beim Speichern so geschrieben)
@@ -61,6 +62,7 @@ _ZAHL_FELDER = {
     Punkt: {"x", "y"},
     Steigungsdreieck: {"x1", "x2"},
     Strecke: {"x1", "x2"},
+    Flaeche: {"von", "bis"},
 }
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
           Winkel: ("art", "beschriftung")}

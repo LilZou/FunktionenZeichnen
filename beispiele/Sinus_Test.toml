@@ -1,0 +1,88 @@
+# Diagramm für funktionen-zeichnen
+version = 1
+ebenen = ["gitter", "winkel1", "achsentitel", "kreis1", "f", "achsen", "zahlen", "g", "strecke1", "strecke2", "strecke3", "dreieck1"]
+
+[x_achse]
+start = "-9pi/4"
+ende = "13pi/4"
+schritt = "pi/2"
+beschriftung = "$x$"
+subschritt = "pi/4"
+pi_einheit = true
+skala_von = 0
+gitter_nur_in_skala = true
+
+[y_achse]
+start = -1.25
+ende = 1.75
+schritt = 0.5
+beschriftung = "$y$"
+subschritt = 0.25
+
+[achsen]
+schriftgroesse_pt = 9
+zahlen_hintergrund = false
+
+[achsen.pfeil]
+stil = "offen"
+
+[[funktion]]
+id = "f"
+term = "sin(x)"
+von = 0
+farbe = "#1f4e9c"
+
+[[funktion]]
+id = "g"
+term = "x"
+farbe = "#c0392b"
+
+[[kreis]]
+id = "kreis1"
+mittelpunkt = [-3.141592653589793, 0]
+
+[[steigungsdreieck]]
+id = "dreieck1"
+funktion = "g"
+x1 = 0
+x2 = "pi/2"
+beschriftung_dx = '$\frac{\pi}{2}$'
+beschriftung_dy = '$\frac{\pi}{2}$'
+
+[[winkel]]
+id = "winkel1"
+art = "kreis"
+kreis = "kreis1"
+kreiswinkel = 45
+beschriftung = '$\alpha$'
+radius_mm = 5
+
+[[strecke]]
+id = "strecke1"
+art1 = "mitte"
+kreis1 = "kreis1"
+art2 = "kreis"
+kreis2 = "kreis1"
+winkel2 = 45
+
+[[strecke]]
+id = "strecke2"
+art1 = "kreis"
+kreis1 = "kreis1"
+winkel1 = 45
+art2 = "funktion"
+kreis2 = "kreis1"
+winkel2 = 60
+funktion2 = "f"
+x2 = "pi/4"
+farbe = "#1f4e9b"
+linienstil = ":"
+
+[[strecke]]
+id = "strecke3"
+art1 = "kreis"
+kreis1 = "kreis1"
+winkel1 = 45
+art2 = "lot"
+kreis2 = "kreis1"
+winkel2 = 60

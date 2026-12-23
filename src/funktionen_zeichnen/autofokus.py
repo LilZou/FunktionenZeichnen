@@ -246,11 +246,15 @@ def vorschlag(d, funktionen=None) -> Vorschlag | None:
 
 def anwenden(d, v: Vorschlag) -> None:
     """Vorschlag übernehmen; Unterteilung passend zur neuen Schrittweite."""
+    # bisherige Anzahl Unterteilungen merken, bevor sich die Schrittweite ändert
+    wunsch = round(d.x.schritt / d.x.subschritt) if d.x.subschritt else None
     for achse, start, ende, schritt in ((d.x, v.x_start, v.x_ende, v.x_schritt),
                                         (d.y, v.y_start, v.y_ende, v.y_schritt)):
         achse.start, achse.ende, achse.schritt = start, ende, schritt
         achse.beschriftung_schritt = None
-    unterteilung_angleichen(d)
+        if achse.subschritt:
+            achse.subschritt = schritt / 2
+    unterteilung_angleichen(d, wunsch)
 
 
 def _rund(wert: float, pi: bool) -> bool:
@@ -261,6 +265,9 @@ def _rund(wert: float, pi: bool) -> bool:
         return abs(float(q) - wert / math.pi) < 1e-9
     mantisse = wert / 10 ** math.floor(math.log10(wert) + 1e-12)
     return any(math.isclose(mantisse, m, rel_tol=1e-6) for m in (1, 2, 2.5, 4, 5))
+
+
+ERLAUBTE_TEILUNGEN = (2, 5, 4, 10)  # so oft wird ein Schritt höchstens geteilt (in dieser Vorliebe)
 
 
 def unterteilung_angleichen(d, wunsch: int | None = None) -> None:
@@ -274,11 +281,11 @@ def unterteilung_angleichen(d, wunsch: int | None = None) -> None:
     x, y = d.x, d.y
     if not (x.subschritt and y.subschritt) or not math.isclose(x.cm_pro_schritt, y.cm_pro_schritt):
         return
-    if wunsch is None:
-        wunsch = max(1, round(x.schritt / x.subschritt))
-    kandidaten = [wunsch] + [n for n in (2, 5, 4, 10) if n != wunsch]
+    if wunsch not in ERLAUBTE_TEILUNGEN:
+        wunsch = 2  # z. B. nach einer seltsamen Eingabe: lieber halbieren als 20 Millimeterkästchen
+    kandidaten = [wunsch] + [n for n in ERLAUBTE_TEILUNGEN if n != wunsch]
     for n in kandidaten:
-        if n >= 2 and all(_rund(a.schritt / n, a.pi_einheit) for a in (x, y)):
+        if all(_rund(a.schritt / n, a.pi_einheit) for a in (x, y)):
             x.subschritt, y.subschritt = x.schritt / n, y.schritt / n
             return
 

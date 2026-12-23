@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import FESTE_EBENEN, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
+from ..diagramm import FESTE_EBENEN, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
 from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
     FEHLER_STIL,
@@ -709,10 +709,25 @@ def platz_fuer_kreis(d: Diagramm, k: Kreis) -> None:
     d.x.start = math.floor(links / raster) * raster
 
 
+def name_zeile(formular: Formular, element, platzhalter: str) -> None:
+    """Name (für die Ebenenliste) und Schalter „im Bild zeigen“ in einer Zeile."""
+    zeile = QHBoxLayout()
+    name = QLineEdit(element.name or "")
+    name.setPlaceholderText(platzhalter)
+    name.textEdited.connect(lambda t: formular._setze(element, "name", t.strip() or None))
+    zeigen = QCheckBox("im Bild zeigen")
+    zeigen.setChecked(element.name_anzeigen)
+    zeigen.toggled.connect(lambda an: formular._setze(element, "name_anzeigen", an))
+    zeile.addWidget(name, 1)
+    zeile.addWidget(zeigen)
+    formular.form.addRow("Name", zeile)
+
+
 class KreisFormular(Formular):
     def __init__(self, d: Diagramm, k: Kreis):
         super().__init__("Kreis")
         self.d, self.k = d, k
+        name_zeile(self, k, "z. B. k")
         links = QCheckBox("links neben der y-Achse (z. B. Einheitskreis)")
         links.setChecked(k.links_an_y_achse)
         links.toggled.connect(self._links_umschalten)
@@ -785,6 +800,7 @@ class StreckeFormular(Formular):
     def __init__(self, d: Diagramm, s: Strecke):
         super().__init__("Strecke")
         self.d, self.s = d, s
+        name_zeile(self, s, "z. B. s, s_1 oder AB")
         self.fehler = FehlerZeile()
         self.zeilen: dict[int, dict[str, QWidget]] = {}
         for i in (1, 2):
@@ -904,6 +920,103 @@ class StreckeFormular(Formular):
         self.geaendert.emit()
 
 
+class FlaecheFormular(Formular):
+    BESCHRIFTUNG = {"keine": "", "Flächeninhalt (A ≈ …)": "inhalt", "Integral mit Grenzen": "integral",
+                    "eigener Text": None}
+
+    def __init__(self, d: Diagramm, fl: Flaeche):
+        super().__init__("Fläche (Integral)")
+        self.d, self.fl = d, fl
+        oben = QComboBox()
+        for f in d.funktionen:
+            oben.addItem(funktions_text(f), f)
+            if f is fl.oben:
+                oben.setCurrentIndex(oben.count() - 1)
+        oben.currentIndexChanged.connect(lambda i: self._setze(fl, "oben", oben.itemData(i)))
+        self.form.addRow("zwischen", oben)
+        unten = QComboBox()
+        unten.addItem("der x-Achse", None)
+        for f in d.funktionen:
+            unten.addItem(funktions_text(f), f)
+            if f is fl.unten:
+                unten.setCurrentIndex(unten.count() - 1)
+        unten.currentIndexChanged.connect(lambda i: self._setze(fl, "unten", unten.itemData(i)))
+        self.form.addRow("und", unten)
+
+        grenzen = QHBoxLayout()
+        self.grenzen = []
+        for attr in ("von", "bis"):
+            feld = ZahlFeld(getattr(fl, attr))
+            feld.wert_geaendert.connect(lambda w, a=attr: w is not None and self._setze(fl, a, w))
+            grenzen.addWidget(QLabel(attr))
+            grenzen.addWidget(feld)
+            self.grenzen.append(feld)
+        self.form.addRow("x", grenzen)
+        knopf = QPushButton("Grenzen an die Schnittstellen setzen")
+        knopf.setToolTip("Sucht die Schnittpunkte der beiden Kurven (bzw. die Nullstellen) im Bild")
+        knopf.clicked.connect(self._schnittstellen)
+        self.form.addRow("", knopf)
+        self.meldung = FehlerZeile()
+        self.form.addRow(self.meldung)
+
+        zeile = QHBoxLayout()
+        art = QComboBox()
+        art.addItems(list(self.BESCHRIFTUNG))
+        werte = list(self.BESCHRIFTUNG.values())
+        eigener = fl.beschriftung not in werte
+        art.setCurrentIndex(len(werte) - 1 if eigener else werte.index(fl.beschriftung))
+        text = QLineEdit(fl.beschriftung if eigener else "")
+        text.setPlaceholderText("z. B. $A_1$")
+        text.setVisible(eigener)
+
+        def uebernehmen():
+            wert = werte[art.currentIndex()]
+            text.setVisible(wert is None)
+            self._setze(fl, "beschriftung", text.text() if wert is None else wert)
+
+        art.currentIndexChanged.connect(uebernehmen)
+        text.textEdited.connect(uebernehmen)
+        zeile.addWidget(art)
+        zeile.addWidget(text, 1)
+        self.form.addRow("Beschriftung", zeile)
+        self.schalter(fl, "schraffur", "schraffieren (gut für Schwarz-Weiß-Druck)")
+
+        erweitert = Aufklapper()
+        eigene = QCheckBox("eigene Farbe")
+        eigene.setChecked(fl.farbe is not None)
+        farbknopf = FarbKnopf(fl.farbe or (fl.oben.farbe if fl.oben else None) or "black")
+        farbknopf.setEnabled(fl.farbe is not None)
+        eigene.toggled.connect(lambda an: (farbknopf.setEnabled(an),
+                                           self._setze(fl, "farbe", farbknopf.farbe if an else None)))
+        farbknopf.farbe_geaendert.connect(lambda f: self._setze(fl, "farbe", f))
+        farbzeile = QHBoxLayout()
+        farbzeile.addWidget(eigene)
+        farbzeile.addWidget(farbknopf)
+        farbzeile.addStretch()
+        erweitert.form.addRow("Farbe", farbzeile)
+        deckkraft = Zahl(fl.deckkraft * 100, minimum=5, maximum=100, schritt=5, dezimalen=0, einheit="%")
+        deckkraft.valueChanged.connect(lambda w: self._setze(fl, "deckkraft", w / 100))
+        erweitert.form.addRow("Deckkraft", deckkraft)
+        self.aussen.addWidget(erweitert)
+        self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))
+        self.ende()
+
+    def _schnittstellen(self) -> None:
+        d, fl = self.d, self.fl
+        stellen = d.schnittstellen(fl.oben, fl.unten, d.x.start, d.x.ende)
+        if len(stellen) < 2:
+            self.meldung.zeigen("Im Bild gibt es keine zwei Schnittstellen – bitte die Grenzen selbst eingeben.")
+            return
+        mitte = (fl.von + fl.bis) / 2
+        paare = list(zip(stellen[:-1], stellen[1:]))
+        von, bis = min(paare, key=lambda p: 0 if p[0] <= mitte <= p[1] else min(abs(p[0] - mitte), abs(p[1] - mitte)))
+        fl.von, fl.bis = round(von, 6), round(bis, 6)
+        for feld, wert in zip(self.grenzen, (fl.von, fl.bis)):
+            feld.setText(zahl_oder_pi(wert))
+        self.meldung.zeigen(None)
+        self.geaendert.emit()
+
+
 class SpaeterFormular(Formular):
     def __init__(self, titel: str):
         super().__init__(titel)
@@ -933,4 +1046,6 @@ def formular_fuer(d: Diagramm, element) -> Formular:
         return KreisFormular(d, element)
     if isinstance(element, Strecke):
         return StreckeFormular(d, element)
+    if isinstance(element, Flaeche):
+        return FlaecheFormular(d, element)
     return SpaeterFormular(type(element).__name__)
