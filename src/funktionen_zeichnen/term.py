@@ -5,7 +5,9 @@ Dezimaltrennzeichen ist das Komma (der Punkt geht auch), mehrere Funktionsargume
 werden mit Semikolon getrennt: ``"log(x; 2)"``.
 
 Andere Funktionen des Diagramms dürfen im Term vorkommen, z. B. ``"f(x-2) + 1"`` oder ``"2g(x)"``.
-Dafür wird ein Wörterbuch ``funktionen`` (Name → Term) übergeben.
+Dafür wird ein Wörterbuch ``funktionen`` (Name → Term) übergeben. Dazu gehören auch
+Ableitungen ``"f'(x)"``, ``"f''(x)"`` und Stammfunktionen: ``"F(x)"`` ist die Stammfunktion von f
+(mit C = 0), sofern es eine Funktion f gibt – sonst ist F ein ganz normaler Name.
 
 Sicherheit: sympy wertet Terme intern als Python-Code aus. Deshalb werden vorher nur
 erlaubte Zeichen und Namen zugelassen – wichtig, weil Diagramm-Dateien weitergegeben werden.
@@ -14,6 +16,7 @@ erlaubte Zeichen und Namen zugelassen – wichtig, weil Diagramm-Dateien weiterg
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Callable, Mapping
 
 import numpy as np
@@ -85,24 +88,71 @@ def _pruefen_und_umwandeln(text: str, eigene_namen: frozenset[str] = frozenset()
     return text.replace(",", ".").replace(";", ",")
 
 
+_STRICHE = {"'": 1, "′": 1, "’": 1, "´": 1, "`": 1, "″": 2, "‴": 3}
+_ABL = "Ableitung"  # interner Name: f''(x) → fAbleitung2(x)
+
+
+def bezug_muster(name: str) -> str:
+    """Regulärer Ausdruck für Bezüge auf die Funktion `name` in einem Term:
+    f(…), f'(…), f''(…) und die Stammfunktion F(…), F'(…)."""
+    namen = [re.escape(name)]
+    if name[:1].islower():
+        namen.append(re.escape(name[0].upper() + name[1:]))
+    return rf"(?<![A-Za-z0-9_])({'|'.join(namen)})(?=\s*['′″‴’]*\s*\()"
+
+
+def stammfunktions_namen(funktionen) -> dict[str, str]:
+    """Großbuchstabe → Funktion: {"F": "f", "G": "g", "F1": "f1"} für alle f, g, f1 des Diagramms."""
+    ergebnis = {}
+    for n in funktionen:
+        if n[:1].islower():
+            gross = n[0].upper() + n[1:]
+            if gross not in RESERVIERTE_NAMEN:
+                ergebnis[gross] = n
+    return ergebnis
+
+
+def _striche_umwandeln(text: str, bekannte: set[str]) -> tuple[str, set[str]]:
+    """f'(x) → fAbleitung1(x); liefert den neuen Text und die vorkommenden internen Namen."""
+    text = "".join("'" * _STRICHE[z] if z in _STRICHE else z for z in text)
+    neue: set[str] = set()
+
+    def ersetzen(treffer):
+        name, striche = treffer.group(1), len(treffer.group(2))
+        if name not in bekannte:
+            raise ValueError(f"Ableitung {name}{chr(39) * striche}: eine Funktion {name!r} gibt es nicht")
+        if striche > 10:
+            raise ValueError("Höchstens 10 Ableitungen")
+        intern = f"{name}{_ABL}{striche}"
+        neue.add(intern)
+        return intern
+
+    text = re.sub(r"([A-Za-z][A-Za-z0-9_]*)\s*('+)", ersetzen, text)
+    return text, neue
+
+
 def term_einlesen(text: str, funktionen: Funktionen | None = None, name: str | None = None,
                   _stapel: tuple[str, ...] = ()) -> sp.Expr:
     """Wandelt einen Term-Text in einen sympy-Ausdruck um (Variable: x).
 
-    `funktionen`: andere Funktionen (Name → Term), auf die sich der Term beziehen darf.
+    `funktionen`: andere Funktionen (Name → Term), auf die sich der Term beziehen darf –
+    auch als Ableitung f'(x) oder Stammfunktion F(x).
     `name`: Name der Funktion selbst – damit wird z. B. f(x) = f(x-1) als Kreisbezug erkannt.
     """
     funktionen = {n: t for n, t in (funktionen or {}).items() if n not in RESERVIERTE_NAMEN}
+    stamm = stammfunktions_namen(funktionen)
     stapel = _stapel + ((name,) if name else ())
-    python_text = _pruefen_und_umwandeln(text, frozenset(funktionen))
+    text_intern, abgeleitet = _striche_umwandeln(text, set(funktionen) | set(stamm))
+    eigene = set(funktionen) | set(stamm) | abgeleitet
+    python_text = _pruefen_und_umwandeln(text_intern, frozenset(eigene))
     lokal = dict(_NAMEN)
-    lokal.update({n: sp.Function(n) for n in funktionen})
+    lokal.update({n: sp.Function(n) for n in eigene})
     try:
         ausdruck = parse_expr(python_text, local_dict=lokal, transformations=_TRANSFORMATIONEN)
     except Exception as fehler:  # sympy wirft sehr verschiedene Fehlertypen
         raise ValueError(f"Term nicht lesbar: {text!r} ({fehler})") from fehler
-    if funktionen:
-        ausdruck = _bezuege_einsetzen(ausdruck, funktionen, stapel)
+    if eigene:
+        ausdruck = _bezuege_einsetzen(ausdruck, funktionen, stamm, stapel)
     fremde = ausdruck.free_symbols - {X}
     if fremde:
         namen = ", ".join(sorted(str(s) for s in fremde))
@@ -110,27 +160,92 @@ def term_einlesen(text: str, funktionen: Funktionen | None = None, name: str | N
     return ausdruck
 
 
-def _bezuege_einsetzen(ausdruck: sp.Expr, funktionen: Funktionen, stapel: tuple[str, ...]) -> sp.Expr:
-    """f(x-2) → Term von f mit x-2 statt x (auch mehrstufig, Kreisbezüge werden gemeldet)."""
+def _bezuege_einsetzen(ausdruck: sp.Expr, funktionen: Funktionen, stamm: dict[str, str],
+                       stapel: tuple[str, ...]) -> sp.Expr:
+    """f(x-2) → Term von f mit x-2 statt x; f'(x) → Ableitung; F(x) → Stammfunktion von f.
+    Auch mehrstufig; Kreisbezüge werden gemeldet."""
     from sympy.core.function import AppliedUndef
 
-    def einsetzen(aufruf):
-        n = aufruf.func.__name__
-        if len(aufruf.args) != 1:
-            raise ValueError(f"{n}(…) braucht genau ein Argument")
+    def term_von(n: str) -> sp.Expr:
         if n in stapel:
             kette = " → ".join(stapel[stapel.index(n):] + (n,))
             raise ValueError(f"Kreisbezug: {kette}")
         term = funktionen[n]
         if not isinstance(term, str):
             raise ValueError(f"{n} ist in Python-Code definiert und kann nicht in einem Term stehen")
-        innen = term_einlesen(term, funktionen, name=n, _stapel=stapel)
+        return term_einlesen(term, funktionen, name=n, _stapel=stapel)
+
+    def einsetzen(aufruf):
+        n = aufruf.func.__name__
+        grund, _, striche = n.partition(_ABL)
+        k = int(striche) if striche else 0
+        anzeige = grund + "'" * k
+        if len(aufruf.args) != 1:
+            raise ValueError(f"{anzeige}(…) braucht genau ein Argument")
+        if grund in stamm:  # Stammfunktion F von f (hat Vorrang vor einer Funktion namens F)
+            innen = term_von(stamm[grund])
+            innen = sp.diff(innen, X, k - 1) if k >= 1 else stammfunktion(innen)
+        else:
+            innen = term_von(grund)
+            if k:
+                innen = sp.diff(innen, X, k)
+                if innen.has(sp.Derivative):
+                    raise ValueError(f"{anzeige}(x) lässt sich nicht bilden")
         return innen.subs(X, aufruf.args[0])
 
     try:
         return ausdruck.replace(lambda e: isinstance(e, AppliedUndef), einsetzen)
     except RecursionError:
         raise ValueError("Die Funktionen beziehen sich zu tief aufeinander") from None
+
+
+@lru_cache(maxsize=256)
+def stammfunktion(ausdruck: sp.Expr) -> sp.Expr:
+    """Eine Stammfunktion (C = 0). Exakt mit sympy, sonst numerisch mit F(0) = 0.
+
+    ln(x) wird zu ln|x|, damit z. B. die Stammfunktion von 1/x auch für x < 0 gezeichnet wird.
+    """
+    try:
+        ergebnis = sp.integrate(ausdruck, X, manual=True)
+        if not ergebnis.has(sp.Integral):
+            ergebnis = ergebnis.replace(lambda e: isinstance(e, sp.log), lambda e: sp.log(sp.Abs(e.args[0])))
+            # Sonderfunktionen wie erfi (aus e^(x²)) kann numpy nicht rechnen → dann numerisch
+            with np.errstate(all="ignore"):
+                sp.lambdify(X, ergebnis, modules="numpy")(np.array([0.5, 1.5]))
+            return ergebnis
+    except Exception:  # sympy gibt bei schwierigen Integralen sehr verschiedene Fehler
+        pass
+    return _numerische_stammfunktion(ausdruck)
+
+
+_zaehler = iter(range(1, 10 ** 9))
+
+
+def _numerische_stammfunktion(ausdruck: sp.Expr) -> sp.Expr:
+    """Stammfunktion durch numerisches Integrieren von 0 bis x (Trapezregel auf feinem Raster)."""
+    from sympy.utilities.lambdify import implemented_function
+
+    f = sp.lambdify(X, ausdruck, modules="numpy")
+
+    def stamm(x):
+        x = np.asarray(x, dtype=float)
+        flach = x.ravel()
+        endlich = flach[np.isfinite(flach)]
+        if endlich.size == 0:
+            return np.full(x.shape, np.nan)
+        von, bis = min(0.0, endlich.min()), max(0.0, endlich.max())
+        if bis == von:
+            return np.zeros(x.shape)
+        raster = np.linspace(von, bis, 20001)
+        with np.errstate(all="ignore"):
+            y = np.broadcast_to(np.asarray(f(raster), dtype=complex), raster.shape)
+        y = np.where(np.abs(y.imag) < 1e-12, y.real, np.nan)
+        summe = np.concatenate([[0.0], np.cumsum((y[1:] + y[:-1]) / 2 * np.diff(raster))])
+        summe -= np.interp(0.0, raster, summe)
+        return np.interp(flach, raster, summe).reshape(x.shape)
+
+    name = f"Stammfunktion_{next(_zaehler)}"
+    return implemented_function(sp.Function(name), stamm)(X)
 
 
 def zahl_einlesen(text: str) -> float:

@@ -63,3 +63,47 @@ def test_polstellen_ueber_bezug():
     g = d.funktion("f(x-1)", id="g", polstellen_linie=True)
     from funktionen_zeichnen.term import polstellen
     assert polstellen(g.term, -5, 5, funktionen=d.termkontext(), name="g") == pytest.approx([1.0])
+
+
+def test_ableitungen():
+    k = {"f": "x^3 - 3x"}
+    x = np.array([-1.0, 0.0, 2.0])
+    assert np.allclose(auswerter("f'(x)", k)(x), 3 * x ** 2 - 3)
+    assert np.allclose(auswerter("f''(x)", k)(x), 6 * x)
+    assert np.allclose(auswerter("f′′′(x)", k)(x), 6)                      # typografische Striche
+    assert np.allclose(auswerter("2f'(x-1)", k)(x), 2 * (3 * (x - 1) ** 2 - 3))
+    with pytest.raises(ValueError, match="eine Funktion 'q' gibt es nicht"):
+        term_einlesen("q'(x)", k)
+
+
+def test_stammfunktion_nur_wenn_es_die_kleine_funktion_gibt():
+    k = {"f": "x^3 - 3x", "h": "1/x", "g": "e^(x^2)"}
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    assert np.allclose(auswerter("F(x)", k)(x), x ** 4 / 4 - 1.5 * x ** 2)    # C = 0
+    assert np.allclose(auswerter("F'(x)", k)(x), x ** 3 - 3 * x)
+    assert np.allclose(auswerter("H(x)", k)(x), np.log(np.abs(x)))           # ln|x|, auch für x < 0
+    G = auswerter("G(x)", k)(np.array([0.0, 1.0]))                           # nur numerisch lösbar
+    assert G == pytest.approx([0.0, 1.4626517], abs=1e-4)
+    with pytest.raises(ValueError, match="'K'"):                             # kein k → K unbekannt
+        term_einlesen("K(x)", k)
+
+
+def test_gewinnfunktion_G_ohne_g_ist_normaler_name():
+    d = Diagramm()
+    d.funktion("-x^2 + 8x - 12", id="G")
+    h = d.funktion("G(x) + 1", id="h")
+    assert d.werte(h)(np.array([4.0]))[0] == pytest.approx(5.0)
+
+
+def test_stammfunktion_im_diagramm_und_toml():
+    import tomllib
+
+    d = Diagramm()
+    d.funktion("2x", id="f")
+    F = d.funktion("F(x)", id="F")
+    a = d.funktion("f'(x) + f''(x)", id="a")
+    assert d.werte(F)(np.array([3.0]))[0] == pytest.approx(9.0)
+    assert d.werte(a)(np.array([3.0]))[0] == pytest.approx(2.0)
+    d.bild_bytes("png", dpi=30)
+    neu = aus_dict(tomllib.loads(toml_text(d)))
+    assert [g.term for g in neu.funktionen] == ["2x", "F(x)", "f'(x) + f''(x)"]

@@ -15,13 +15,15 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..diagramm import FESTE_EBENEN, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
-from ..term import RESERVIERTE_NAMEN, term_einlesen
+from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
     FEHLER_STIL,
     Aufklapper,
@@ -301,6 +303,8 @@ class AchsentitelFormular(Formular):
 # ---------------------------------------------------------------------------- Elemente
 
 class FunktionFormular(Formular):
+    neue_funktion = Signal(str, str)  # (gewünschter Name oder "", Term) – z. B. „f′ zeichnen“
+
     def __init__(self, d: Diagramm, f: Funktion):
         super().__init__("Funktion")
         self.d, self.f = d, f
@@ -309,6 +313,8 @@ class FunktionFormular(Formular):
         self.name.setMaxLength(12)
         self.name.textEdited.connect(self._name_aendern)
         self.form.addRow("Name", self.name)
+        self.name_info = hinweis("")
+        self.form.addRow(self.name_info)
 
         term_zeile = QHBoxLayout()
         self.term_label = QLabel(f"{f.id}(x) =")
@@ -322,6 +328,12 @@ class FunktionFormular(Formular):
         self.term_fehler.setStyleSheet(fehler_textstil())
         self.term_fehler.hide()
         self.form.addRow(self.term_fehler)
+        self.ableiten = QToolButton(text="Ableitung / Stammfunktion zeichnen")
+        self.ableiten.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.ableiten.setMenu(QMenu(self.ableiten))
+        self.ableiten.menu().aboutToShow.connect(self._ableiten_menue)
+        self.form.addRow("", self.ableiten)
+        self._name_info()
 
         self.farbe(f, "farbe", "Farbe")
         self.zahl(f, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
@@ -355,7 +367,8 @@ class FunktionFormular(Formular):
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Terme: 0,5x^2 · 2sin(x) · e^(-x) · ln(x) · sqrt(x) · log(x; 2). "
                                  "Dezimalkomma, Argumente mit Semikolon trennen. "
-                                 "Andere Funktionen nutzen: f(x-2) + 1 · 2f(x) · f(x) + g(x)."))
+                                 "Andere Funktionen nutzen: f(x-2) + 1 · 2f(x) · f(x) + g(x) · "
+                                 "Ableitung f'(x), f''(x) · Stammfunktion F(x)."))
         self.ende()
 
     def _term_aendern(self, text: str) -> None:
@@ -385,14 +398,47 @@ class FunktionFormular(Formular):
                                                 "nicht x, e, pi, sin …")
         if gueltig:
             alt = self.f.id
-            if alt and alt != text:  # Bezüge in anderen Termen mit umbenennen: f(x-2) → h(x-2)
-                muster = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(alt)}(?=\s*\()")
+            if alt and alt != text:  # Bezüge mit umbenennen: f(x-2) → h(x-2), f'(x) → h'(x), F(x) → H(x)
+                muster = re.compile(bezug_muster(alt))
+                gross_alt = alt[0].upper() + alt[1:]
+                gross_neu = text[0].upper() + text[1:] if text[0].islower() else None
+
+                def neu_name(treffer):
+                    if treffer.group(1) == alt:
+                        return text
+                    return gross_neu or treffer.group(1)
+
+                belegt = {e.id for e in self.d.ebenen if not isinstance(e, str)}
                 for andere in self.d.funktionen:
                     if andere is not self.f and isinstance(andere.term, str):
-                        andere.term = muster.sub(text, andere.term)
+                        andere.term = muster.sub(neu_name, andere.term)
+                        # die Stammfunktion selbst (Name F) heißt danach H
+                        if andere.id == gross_alt and gross_neu and gross_neu not in belegt:
+                            andere.id = gross_neu
             self.term_label.setText(f"{text}(x) =")
             self.kf_knopf.setText(f"K_{text}")
             self._setze(self.f, "id", text)
+            self._name_info()
+
+    def _name_info(self) -> None:
+        """Hinweis, wenn der Name die Stammfunktion einer anderen Funktion bezeichnet (F zu f)."""
+        andere = {g.id: g.term for g in self.d.funktionen if g is not self.f and g.id}
+        zu = stammfunktions_namen(andere).get(self.f.id)
+        self.name_info.setText(f"In Termen bedeutet {self.f.id}(x) die Stammfunktion von {zu} (mit C = 0). "
+                               f"Mit dem Term {self.f.id}(x) wird sie gezeichnet." if zu else "")
+        self.name_info.setVisible(bool(zu))
+
+    def _ableiten_menue(self) -> None:
+        menue = self.ableiten.menu()
+        menue.clear()
+        n = self.f.id
+        for striche, zeichen in ((1, "′"), (2, "″"), (3, "‴")):
+            menue.addAction(f"Ableitung {n}{zeichen}(x)",
+                            lambda s=striche: self.neue_funktion.emit("", f"{n}{chr(39) * s}(x)"))
+        if n[:1].islower():
+            gross = n[0].upper() + n[1:]
+            menue.addAction(f"Stammfunktion {gross}(x)  (C = 0)",
+                            lambda: self.neue_funktion.emit(gross, f"{gross}(x)"))
 
     def _kf(self) -> None:
         text = f"$K_{{{self.f.id}}}$" if len(self.f.id) > 1 else f"$K_{self.f.id}$"

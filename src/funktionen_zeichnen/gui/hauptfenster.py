@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
 from ..diagramm import Achse, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel, _gerade_m_b
+from ..term import bezug_muster
 from .eigenschaften import KoordinatenFormular, formular_fuer
 from .vorschau import Vorschau, pruefe_groesse
 
@@ -56,6 +57,8 @@ def anzeige_name(e) -> str:
     if isinstance(e, str):
         return feste[e]
     if isinstance(e, Funktion):
+        if isinstance(e.term, str) and e.id and e.id[0].isupper() and e.term.replace(" ", "") == f"{e.id}(x)":
+            return f"{e.id}(x) – Stammfunktion von {e.id[0].lower() + e.id[1:]}"
         return f"{e.id}(x) = {e.term}"
     if isinstance(e, Punkt):
         return f"Punkt {lesbar(e.name) or e.id}"
@@ -279,6 +282,8 @@ class Hauptfenster(QMainWindow):
             return
         formular = formular_fuer(self.d, e)
         formular.geaendert.connect(self._etwas_geaendert)
+        if hasattr(formular, "neue_funktion"):
+            formular.neue_funktion.connect(self._funktion_aus_term)
         self.eigenschaften.setWidget(formular)
         self.knopf_entfernen.setEnabled(not isinstance(e, str))
         self.knopf_hoch.setEnabled(zeile > 0)
@@ -434,6 +439,12 @@ class Hauptfenster(QMainWindow):
         if hasattr(formular, "term"):
             formular.term.setFocus()
             formular.term.selectAll()
+
+    def _funktion_aus_term(self, name: str, term: str) -> None:
+        """Neue Funktion aus „Ableitung / Stammfunktion zeichnen“."""
+        belegt = {e.id for e in self.d.ebenen if not isinstance(e, str)}
+        f = self.d.funktion(term, id=name if name and name not in belegt else None)
+        self._neues_element(f)
 
     def _neues_element(self, element) -> None:
         self._liste_fuellen(auswahl=element)
@@ -697,7 +708,7 @@ def _haengt_ab(a, e) -> bool:
     if isinstance(a, Strecke):
         return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2"))
     if isinstance(a, Funktion) and isinstance(e, Funktion) and a is not e and isinstance(a.term, str) and e.id:
-        return re.search(rf"(?<![A-Za-z0-9_]){re.escape(e.id)}\s*\(", a.term) is not None
+        return re.search(bezug_muster(e.id), a.term) is not None
     return False
 
 

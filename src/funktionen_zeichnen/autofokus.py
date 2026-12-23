@@ -249,10 +249,38 @@ def anwenden(d, v: Vorschlag) -> None:
     for achse, start, ende, schritt in ((d.x, v.x_start, v.x_ende, v.x_schritt),
                                         (d.y, v.y_start, v.y_ende, v.y_schritt)):
         achse.start, achse.ende, achse.schritt = start, ende, schritt
-        if achse.subschritt:
-            mantisse = schritt / 10 ** math.floor(math.log10(schritt))
-            achse.subschritt = schritt / (5 if math.isclose(mantisse, 2.5) else 2)
         achse.beschriftung_schritt = None
+    unterteilung_angleichen(d)
+
+
+def _rund(wert: float, pi: bool) -> bool:
+    """Ist das ein „schöner“ Wert für eine Unterteilung (… 0,2 · 0,25 · 0,4 · 0,5 · 1 …)?"""
+    if pi:
+        from fractions import Fraction
+        q = Fraction(wert / math.pi).limit_denominator(24)
+        return abs(float(q) - wert / math.pi) < 1e-9
+    mantisse = wert / 10 ** math.floor(math.log10(wert) + 1e-12)
+    return any(math.isclose(mantisse, m, rel_tol=1e-6) for m in (1, 2, 2.5, 4, 5))
+
+
+def unterteilung_angleichen(d, wunsch: int | None = None) -> None:
+    """Untergitter quadratisch halten: beide Achsen bekommen gleich viele Unterteilungen pro Schritt.
+
+    Das Hauptgitter ist quadratisch, wenn beide Achsen gleich viele cm pro Schritt haben. Dann ist
+    es auch das Untergitter, wenn beide Schritte gleich oft geteilt werden – z. B. 2,5 in 5 × 0,5 und
+    2 in 5 × 0,4. Gewählt wird die kleinste Anzahl (bevorzugt `wunsch`), die auf beiden Achsen
+    runde Werte ergibt. Ohne Untergitter oder bei verschiedenen cm pro Schritt bleibt alles, wie es ist.
+    """
+    x, y = d.x, d.y
+    if not (x.subschritt and y.subschritt) or not math.isclose(x.cm_pro_schritt, y.cm_pro_schritt):
+        return
+    if wunsch is None:
+        wunsch = max(1, round(x.schritt / x.subschritt))
+    kandidaten = [wunsch] + [n for n in (2, 5, 4, 10) if n != wunsch]
+    for n in kandidaten:
+        if n >= 2 and all(_rund(a.schritt / n, a.pi_einheit) for a in (x, y)):
+            x.subschritt, y.subschritt = x.schritt / n, y.schritt / n
+            return
 
 
 # ---------------------------------------------------------------------------- gut sichtbar?

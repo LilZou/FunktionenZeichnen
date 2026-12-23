@@ -47,7 +47,8 @@ In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sic
 kurzen Tipp-Pause automatisch an, falls sie sonst kaum zu sehen wäre (z. B. `0,001x^4 - 10`).
 Liegt eine weitere Funktion außerhalb, erscheint unter der Vorschau ein Hinweis mit
 „Bereich anpassen“. **Alles zeigen** (Strg+Umschalt+A) passt den Bereich an alle sichtbaren
-Funktionen an. Gesucht werden Nullstellen, Extrem- und Wendestellen, Polstellen und Ränder der
+Funktionen an. Das Untergitter bleibt dabei quadratisch (gleich viele Unterteilungen auf beiden
+Achsen). Gesucht werden Nullstellen, Extrem- und Wendestellen, Polstellen und Ränder der
 Definitionsmenge (`src/funktionen_zeichnen/autofokus.py`). Strg+Z nimmt jede Anpassung zurück.
 
 Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Unter **Erweitert** beim
@@ -162,6 +163,11 @@ Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (o
 Terme in Schulschreibweise: `0,5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)`, `log(x; 2)`.
 Andere Funktionen des Diagramms lassen sich im Term verwenden: `f(x-2) + 1`, `2f(x)`, `f(x) + g(x)`.
 Ändert man f, ändert sich g mit; beim Umbenennen von f werden die Bezüge angepasst.
+Ableitungen: `f'(x)`, `f''(x)`, `f'''(x)` (exakt mit sympy). Stammfunktion: `F(x)` ist die
+Stammfunktion von f mit C = 0 – aber nur, wenn es eine Funktion f gibt; sonst ist F ein normaler
+Name (z. B. eine Gewinnfunktion G ohne g). Wo es keine geschlossene Stammfunktion gibt
+(z. B. e^(x²)), wird numerisch mit F(0) = 0 integriert. Im Funktionsformular erzeugt
+„Ableitung / Stammfunktion zeichnen“ die passende neue Funktion mit einem Klick.
 Mit dem **Häkchen** in der Ebenenliste lässt sich jede Ebene ausblenden: Sie wird nicht gezeichnet
 (auch nicht beim Exportieren/Kopieren), bleibt aber erhalten – praktisch, um nur die verschobene
 Funktion g(x) = f(x-2) zu zeigen. In Python: `d.funktion("x^2", sichtbar=False)`.

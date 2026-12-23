@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from ..autofokus import unterteilung_angleichen
 from ..diagramm import RAND_CM, Diagramm
 from .eingaben import PI_SCHRITTE, RUNDE_SCHRITTE
 
@@ -211,6 +212,11 @@ class Vorschau(QWidget):
             achse.schritt = schritt
             achse.subschritt = runder_schritt(schritt * sub, pi) if sub else None
             achse.beschriftung_schritt = runder_schritt(schritt * zahlen, pi) if zahlen else None
+        # Untergitter quadratisch halten (gleich viele Unterteilungen auf beiden Achsen)
+        sub_x = basis["verhaeltnis"]["x"][0]
+        unterteilung_angleichen(d, round(1 / sub_x) if sub_x else None)
+        for a, achse in (("x", d.x), ("y", d.y)):
+            start, ende = basis["roh"][a]
             raster = _feinster(achse)
             achse.start = _einrasten(start, raster, math.floor)
             achse.ende = _einrasten(ende, raster, math.ceil)

@@ -374,3 +374,42 @@ def test_autofokus_weitere_funktion_nur_hinweis(fenster):
     assert fenster.vorschau.leiste.isHidden()
     fenster.alles_zeigen()
     assert d.x.ende >= 25 and d.y.start <= -30
+
+
+def test_ableitung_und_stammfunktion_per_menue(fenster):
+    from funktionen_zeichnen.gui.hauptfenster import _haengt_ab, anzeige_name
+
+    fenster.funktion_hinzufuegen()
+    f = fenster.d.funktionen[0]
+    formular = fenster.eigenschaften.widget()
+    formular._term_aendern("x^2")
+    formular._ableiten_menue()
+    aktionen = formular.ableiten.menu().actions()
+    assert [a.text() for a in aktionen][-1].startswith("Stammfunktion F(x)")
+    aktionen[0].trigger()                                   # f′ (danach ist die neue Funktion gewählt)
+    fenster.liste.setCurrentRow(fenster.liste.count() - 1 - fenster.d.ebenen.index(f))
+    formular = fenster.eigenschaften.widget()
+    formular._ableiten_menue()
+    formular.ableiten.menu().actions()[-1].trigger()        # F
+    abl, stamm = fenster.d.funktionen[1:]
+    assert abl.term == "f'(x)" and stamm.id == "F" and stamm.term == "F(x)"
+    assert anzeige_name(stamm) == "F(x) – Stammfunktion von f"
+    assert _haengt_ab(abl, f) and _haengt_ab(stamm, f)
+
+    fenster.liste.setCurrentRow(fenster.liste.count() - 1 - fenster.d.ebenen.index(f))
+    fenster.eigenschaften.widget()._name_aendern("p")      # umbenennen: f′ → p′, F → P
+    assert abl.term == "p'(x)" and stamm.term == "P(x)" and stamm.id == "P"
+    fenster.liste.setCurrentRow(fenster.liste.count() - 1 - fenster.d.ebenen.index(stamm))
+    assert "Stammfunktion von p" in fenster.eigenschaften.widget().name_info.text()
+
+
+def test_untergitter_bleibt_quadratisch(fenster):
+    from funktionen_zeichnen.autofokus import anwenden, vorschlag
+
+    d = fenster.d
+    d.funktion("0,001x^4-10")
+    anwenden(d, vorschlag(d))
+    assert d.x.schritt / d.x.subschritt == pytest.approx(d.y.schritt / d.y.subschritt)
+    for _ in range(6):
+        fenster.vorschau.zoomen(1.3)
+        assert d.x.schritt / d.x.subschritt == pytest.approx(d.y.schritt / d.y.subschritt)
