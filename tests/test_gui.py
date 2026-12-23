@@ -301,3 +301,40 @@ def test_funktion_mit_bezug_umbenennen_und_fehlerstil(fenster):
     assert f.id == "p"
     formular_f._term_aendern("g(x)")                    # Kreisbezug p → g → p
     assert f.term == "x^2" and "Kreisbezug" in formular_f.term_fehler.text()
+
+
+def test_haekchen_blendet_aus(fenster):
+    from PySide6.QtCore import Qt
+
+    import tomllib
+
+    from funktionen_zeichnen.datei import aus_dict, toml_text
+
+    fenster.funktion_hinzufuegen()
+    f = fenster.d.funktionen[0]
+    fenster.eigenschaften.widget()._term_aendern("x^2")
+    fenster.funktion_hinzufuegen()
+    g = fenster.d.funktionen[1]
+    fenster.eigenschaften.widget()._term_aendern(f"{f.id}(x-2)")
+
+    def item_von(e):
+        return fenster.liste.item(fenster.liste.count() - 1 - fenster.d.ebenen.index(e))
+
+    mit_f = fenster.d.bild_bytes("svg")
+    item_von(f).setCheckState(Qt.CheckState.Unchecked)
+    assert f.sichtbar is False and g.sichtbar
+    ohne_f = fenster.d.bild_bytes("svg")
+    assert len(ohne_f) < len(mit_f)                     # eine Kurve weniger
+    assert fenster.d.punkt_lage(fenster.d.punkt(3, auf=g)) == pytest.approx((3, 1))  # Bezug bleibt
+
+    item_von("zahlen").setCheckState(Qt.CheckState.Unchecked)
+    item_von("gitter").setCheckState(Qt.CheckState.Unchecked)
+    assert "zahlen" in fenster.d.ausgeblendet and not fenster.d.gitter.anzeigen
+
+    neu = aus_dict(tomllib.loads(toml_text(fenster.d)))
+    assert neu.funktionen[0].sichtbar is False and neu.ausgeblendet == {"zahlen"}
+
+    fenster.rueckgaengig()
+    fenster.rueckgaengig()
+    fenster.rueckgaengig()
+    assert fenster.d.ist_sichtbar("zahlen")

@@ -92,6 +92,7 @@ class Funktion:
     rand_rechts: Literal["voll", "offen"] | None = None
     polstellen_linie: bool = False  # senkrechte Asymptoten dünn gestrichelt einzeichnen
     punkte: int = 2000
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
@@ -107,6 +108,7 @@ class Kreis:
     staerke_pt: float = 1.2
     linienstil: str = "-"
     fuellen: bool = False
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None
 
 
@@ -132,6 +134,7 @@ class Punkt:
     stil: Literal["voll", "offen", "kreuz"] = "voll"
     farbe: str = "black"
     groesse_mm: float = 1.6
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
@@ -146,6 +149,7 @@ class Steigungsdreieck:
     farbe: str | None = None  # None = Farbe der Funktion
     staerke_pt: float = 1.0
     rechter_winkel: bool = True
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
@@ -168,6 +172,7 @@ class Winkel:
     staerke_pt: float = 0.8
     fuellen: bool = True  # Winkelfeld leicht einfärben
     gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
@@ -194,6 +199,7 @@ class Strecke:
     farbe: str = "black"
     staerke_pt: float = 1.0
     linienstil: str = "-"
+    sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None
 
 
@@ -344,6 +350,25 @@ class Diagramm:
         self.schrift = schrift
         # Zeichenreihenfolge von unten nach oben: feste Ebenen (Texte) und eigene Elemente (Objekte)
         self.ebenen: list = list(FESTE_EBENEN)
+        self.ausgeblendet: set[str] = set()  # feste Ebenen, die nicht gezeichnet werden (außer "gitter")
+
+    # ------------------------------------------------------------------ Sichtbarkeit
+
+    def ist_sichtbar(self, e) -> bool:
+        if e == "gitter":
+            return self.gitter.anzeigen
+        if isinstance(e, str):
+            return e not in self.ausgeblendet
+        return e.sichtbar
+
+    def sichtbar_setzen(self, e, an: bool) -> None:
+        """Ebene ein- oder ausblenden; ausgeblendete Elemente bleiben erhalten (auch für Bezüge)."""
+        if e == "gitter":
+            self.gitter.anzeigen = an
+        elif isinstance(e, str):
+            (self.ausgeblendet.discard if an else self.ausgeblendet.add)(e)
+        else:
+            e.sichtbar = an
 
     # ------------------------------------------------------------------ Ebenen
 
@@ -657,6 +682,8 @@ class Diagramm:
         }
         for nummer, e in enumerate(self.ebenen):
             z = 10 * (nummer + 1)  # jede Ebene hat 10 Stufen Platz für ihre Teile
+            if not self.ist_sichtbar(e):
+                continue
             if isinstance(e, str):
                 zeichner[e](ax, z)
             else:

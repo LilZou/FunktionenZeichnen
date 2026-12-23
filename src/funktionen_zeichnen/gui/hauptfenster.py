@@ -95,6 +95,7 @@ class Hauptfenster(QMainWindow):
         self.liste.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.liste.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.liste.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._nach_ziehen))
+        self.liste.itemChanged.connect(self._haekchen_geaendert)
         entf = QShortcut(QKeySequence.StandardKey.Delete, self.liste)
         entf.setContext(Qt.ShortcutContext.WidgetShortcut)
         entf.activated.connect(self.entfernen)
@@ -233,7 +234,11 @@ class Hauptfenster(QMainWindow):
         for zeile, e in enumerate(reversed(self.d.ebenen)):
             item = QListWidgetItem(anzeige_name(e))
             item.setData(Qt.ItemDataRole.UserRole, e)
-            if isinstance(e, str):
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            sichtbar = self.d.ist_sichtbar(e)
+            item.setCheckState(Qt.CheckState.Checked if sichtbar else Qt.CheckState.Unchecked)
+            item.setToolTip("Häkchen entfernen: wird nicht gezeichnet, bleibt aber erhalten")
+            if isinstance(e, str) or not sichtbar:
                 item.setForeground(Qt.GlobalColor.darkGray)
             self.liste.addItem(item)
             if e is auswahl or (isinstance(auswahl, str) and e == auswahl):
@@ -241,6 +246,16 @@ class Hauptfenster(QMainWindow):
         self.liste.blockSignals(False)
         self.liste.setCurrentRow(zeile_auswahl)
         self._auswahl_geaendert(zeile_auswahl)
+
+    def _haekchen_geaendert(self, item: QListWidgetItem) -> None:
+        e = item.data(Qt.ItemDataRole.UserRole)
+        an = item.checkState() == Qt.CheckState.Checked
+        if e is None or self.d.ist_sichtbar(e) == an:
+            return  # z. B. beim Ziehen: nichts geändert
+        self.d.sichtbar_setzen(e, an)
+        if e == "gitter":  # Formular zeigt den Schalter „Gitter anzeigen“ – neu aufbauen
+            self._auswahl_geaendert(self.liste.currentRow())
+        self._etwas_geaendert()
 
     def _element(self, zeile: int):
         if zeile < 0:
@@ -261,10 +276,17 @@ class Hauptfenster(QMainWindow):
     # ------------------------------------------------------------------ Bearbeiten
 
     def _etwas_geaendert(self) -> None:
-        item = self.liste.currentItem()
-        e = self._element(self.liste.currentRow())
-        if item is not None and e is not None:
+        # alle Einträge auffrischen: Umbenennen von f ändert z. B. auch den Text von g(x) = f(x-2)
+        self.liste.blockSignals(True)
+        for zeile in range(self.liste.count()):
+            item = self.liste.item(zeile)
+            e = item.data(Qt.ItemDataRole.UserRole)
             item.setText(anzeige_name(e))
+            sichtbar = self.d.ist_sichtbar(e)
+            item.setCheckState(Qt.CheckState.Checked if sichtbar else Qt.CheckState.Unchecked)
+            if not isinstance(e, str):
+                item.setForeground(self.liste.palette().text() if sichtbar else Qt.GlobalColor.darkGray)
+        self.liste.blockSignals(False)
         self._markieren(True)
         self.vorschau.zeichnen(self.d)
         self._verlauf_timer.start()

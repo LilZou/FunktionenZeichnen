@@ -131,6 +131,8 @@ def als_dict(d: Diagramm) -> dict:
     if d.schrift != "serif":
         daten["schrift"] = d.schrift
     daten["ebenen"] = [e if isinstance(e, str) else e.id for e in d.ebenen]
+    if d.ausgeblendet:
+        daten["ausgeblendet"] = sorted(d.ausgeblendet)
     for name in _EINSTELLUNGEN:
         teil = _als_dict(getattr(d, name.replace("_achse", "")))
         if teil:
@@ -176,7 +178,7 @@ def _toml_tabelle(daten: dict, kopf: str | None, zeilen: list[str]) -> None:
 def toml_text(d: Diagramm) -> str:
     daten = als_dict(d)
     zeilen = ["# Diagramm für funktionen-zeichnen"]
-    _toml_tabelle({k: v for k, v in daten.items() if not isinstance(v, (dict, list)) or k == "ebenen"},
+    _toml_tabelle({k: v for k, v in daten.items() if not isinstance(v, (dict, list)) or k in ("ebenen", "ausgeblendet")},
                   None, zeilen)
     for name in _EINSTELLUNGEN:
         if name in daten:
@@ -238,7 +240,7 @@ def aus_dict(daten: dict) -> Diagramm:
     version = daten.get("version", VERSION)
     if version > VERSION:
         raise DateiFehler(f"Die Datei hat Version {version}, dieses Programm kennt nur bis Version {VERSION}")
-    bekannt = {"version", "schrift", "ebenen"} | set(_EINSTELLUNGEN) | set(_ELEMENTE)
+    bekannt = {"version", "schrift", "ebenen", "ausgeblendet"} | set(_EINSTELLUNGEN) | set(_ELEMENTE)
     fremd = set(daten) - bekannt
     if fremd:
         raise DateiFehler(f"Unbekannte Abschnitte: {', '.join(sorted(fremd))}")
@@ -246,6 +248,10 @@ def aus_dict(daten: dict) -> Diagramm:
     einstellungen = {name.replace("_achse", ""): _baue(klasse, daten[name], f"[{name}]")
                      for name, klasse in _EINSTELLUNGEN.items() if name in daten}
     d = Diagramm(**einstellungen, schrift=daten.get("schrift", "serif"))
+    for name in daten.get("ausgeblendet", []):
+        if name not in FESTE_EBENEN or name == "gitter":
+            raise DateiFehler(f"ausgeblendet: {name!r} geht nicht – erlaubt sind achsen, zahlen, achsentitel")
+        d.ausgeblendet.add(name)
 
     def funktion_zu(id_, wo):
         try:

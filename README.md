@@ -154,6 +154,9 @@ Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (o
 Terme in Schulschreibweise: `0,5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)`, `log(x; 2)`.
 Andere Funktionen des Diagramms lassen sich im Term verwenden: `f(x-2) + 1`, `2f(x)`, `f(x) + g(x)`.
 Ändert man f, ändert sich g mit; beim Umbenennen von f werden die Bezüge angepasst.
+Mit dem **Häkchen** in der Ebenenliste lässt sich jede Ebene ausblenden: Sie wird nicht gezeichnet
+(auch nicht beim Exportieren/Kopieren), bleibt aber erhalten – praktisch, um nur die verschobene
+Funktion g(x) = f(x-2) zu zeigen. In Python: `d.funktion("x^2", sichtbar=False)`.
 Dezimalkomma (Punkt geht auch), mehrere Argumente mit Semikolon. Aus Sicherheitsgründen sind nur
 bekannte Funktionsnamen erlaubt – so kann eine weitergegebene Diagramm-Datei keinen Programmcode ausführen.
 
