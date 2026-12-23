@@ -67,3 +67,18 @@ def test_strecke_zwischen_punkten_folgt_den_punkten():
     neu = aus_dict(tomllib.loads(text))
     assert neu.strecken[0].bezug2 is neu.element(B.id) and neu.strecken[0].beschriftung_versatz == (1.0, -2.0)
     neu.bild_bytes("png", dpi=30)
+
+
+def test_steigungsdreieck_abgeschnitten_und_gerundet():
+    import math
+
+    from funktionen_zeichnen import Achse
+    d = Diagramm()
+    g = d.funktion("x-1")
+    dr = d.steigungsdreieck(g, 3, 5.6)
+    assert not d.dreieck_im_bild(dr)
+    assert b"<path" in d.bild_bytes("svg")  # wird trotzdem (abgeschnitten) gezeichnet
+    assert d.delta_text(d.y, 1 / 3) == "≈ 0,33"
+    assert d.delta_text(d.y, 2.5) == d.zahl_beschriftung(d.y, 2.5)
+    d2 = Diagramm(x=Achse(0, 2 * math.pi, schritt=math.pi / 3, pi_einheit=True))
+    assert "pi" in d2.delta_text(d2.y, math.pi / 3, d2.x)

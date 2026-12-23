@@ -5,7 +5,9 @@ from __future__ import annotations
 import math
 import re
 
+import matplotlib
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QPalette, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,7 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import FESTE_EBENEN, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
+from ..diagramm import (FESTE_EBENEN, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
+                        zahl_text)
 from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
     FEHLER_STIL,
@@ -561,6 +564,11 @@ class DreieckFormular(Formular):
             feld = ZahlFeld(getattr(dr, attr))
             feld.wert_geaendert.connect(lambda w, a=attr: w is not None and self._setze(dr, a, w))
             self.form.addRow(label, feld)
+        self.ausserhalb = hinweis("Ein Teil des Dreiecks liegt außerhalb des Bildes – es wird am Rand "
+                                  "abgeschnitten (Beschriftung nur, wenn ihre Kathete sichtbar ist).")
+        self.form.addRow(self.ausserhalb)
+        self.geaendert.connect(self._ausserhalb_pruefen)
+        self._ausserhalb_pruefen()
         self.auswahl(dr, "form", "Form", {"erst waagrecht, dann senkrecht": "unten",
                                           "erst senkrecht, dann waagrecht": "oben"})
         for attr, label in (("beschriftung_dx", "Beschriftung waagrecht"),
@@ -586,6 +594,9 @@ class DreieckFormular(Formular):
         beschriftung_feinjustage(self, dr, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.ende()
+
+    def _ausserhalb_pruefen(self) -> None:
+        self.ausserhalb.setVisible(not self.d.dreieck_im_bild(self.dr))
 
     def _beschriftung(self, attr: str, label: str) -> None:
         wert = getattr(self.dr, attr)
@@ -713,16 +724,36 @@ def platz_fuer_kreis(d: Diagramm, k: Kreis) -> None:
     d.x.start = math.floor(links / raster) * raster
 
 
+def formel_bild(formel: str, farbe: str, faktor: float = 1.0) -> QPixmap:
+    """mathtext-Formel als Bild für ein QLabel."""
+    import io
+
+    from matplotlib import mathtext
+    puffer = io.BytesIO()
+    with matplotlib.rc_context({"mathtext.fontset": "stix", "font.size": 12}):
+        mathtext.math_to_image(formel, puffer, dpi=96 * faktor, format="png", color=farbe)
+    bild = QPixmap()
+    bild.loadFromData(puffer.getvalue(), "PNG")
+    bild.setDevicePixelRatio(faktor)
+    return bild
+
+
 def beschriftung_feinjustage(formular: Formular, element, form) -> None:
     """Unter „Erweitert“: Beschriftung verschieben, Schriftgröße, Hintergrund."""
     zeile = QHBoxLayout()
+    zeile.setSpacing(2)
     felder = []
-    for i, zeichen in ((0, "→"), (1, "↑")):
+    for i, zeichen, text in ((0, "↔", "nach rechts (negativ: nach links)"),
+                             (1, "↕", "nach oben (negativ: nach unten)")):
         feld = Zahl(element.beschriftung_versatz[i], minimum=-100, maximum=100, schritt=0.5, dezimalen=1,
                     einheit="mm")
-        feld.setToolTip("Beschriftung nach rechts (→) bzw. oben (↑) verschieben; negativ: nach links/unten")
-        zeile.addWidget(QLabel(zeichen))
-        zeile.addWidget(feld)
+        feld.setToolTip("Beschriftung verschieben: " + text)
+        pfeil = QLabel(zeichen)
+        pfeil.setToolTip(feld.toolTip())
+        if i == 1:
+            zeile.addSpacing(10)  # Abstand zwischen den Paaren, damit jeder Pfeil bei seinem Feld steht
+        zeile.addWidget(pfeil)
+        zeile.addWidget(feld, 1)
         felder.append(feld)
 
     def versatz(_=None):
@@ -731,10 +762,23 @@ def beschriftung_feinjustage(formular: Formular, element, form) -> None:
     for feld in felder:
         feld.valueChanged.connect(versatz)
     form.addRow("Beschriftung", zeile)
-    groesse = Zahl(element.beschriftung_groesse_pt or 0, minimum=0, maximum=40, schritt=1, dezimalen=1, einheit="pt")
-    groesse.setSpecialValueText("wie die Zahlen")
-    groesse.valueChanged.connect(lambda w: formular._setze(element, "beschriftung_groesse_pt", w or None))
-    form.addRow("Schriftgröße", groesse)
+    d = getattr(formular, "d", None)
+    standard = d.achsen.schriftgroesse_pt if d is not None else 11
+    eigene = QCheckBox("eigene")
+    eigene.setChecked(bool(element.beschriftung_groesse_pt))
+    eigene.setToolTip("Aus: so groß wie die Zahlen an den Achsen")
+    groesse = Zahl(element.beschriftung_groesse_pt or standard, minimum=4, maximum=40, schritt=1, dezimalen=1,
+                   einheit="pt")
+    groesse.setEnabled(eigene.isChecked())
+    eigene.toggled.connect(lambda an: (groesse.setEnabled(an),
+                                       formular._setze(element, "beschriftung_groesse_pt",
+                                                       groesse.value() if an else None)))
+    groesse.valueChanged.connect(lambda w: eigene.isChecked() and formular._setze(
+        element, "beschriftung_groesse_pt", w))
+    groessen_zeile = QHBoxLayout()
+    groessen_zeile.addWidget(eigene)
+    groessen_zeile.addWidget(groesse, 1)
+    form.addRow("Schriftgröße", groessen_zeile)
     hintergrund = formular.schalter(element, "beschriftung_hintergrund", "weißer Hintergrund", form=form)
     hintergrund.setToolTip("Weißes Kästchen hinter der Beschriftung – gut lesbar über Gitter und Flächen")
 
@@ -1019,6 +1063,11 @@ class FlaecheFormular(Formular):
         self.form.addRow("", knopf)
         self.meldung = FehlerZeile()
         self.form.addRow(self.meldung)
+        self.formel = QLabel()
+        self.formel.setToolTip("Das Integral zu dieser Fläche (Flächeninhalt: Teile unter der x-Achse positiv)")
+        self.form.addRow("Integral", self.formel)
+        self.geaendert.connect(self._formel_zeigen)
+        self._formel_zeigen()
 
         zeile = QHBoxLayout()
         art = QComboBox()
@@ -1055,13 +1104,24 @@ class FlaecheFormular(Formular):
         farbzeile.addWidget(farbknopf)
         farbzeile.addStretch()
         erweitert.form.addRow("Farbe", farbzeile)
-        deckkraft = Zahl(fl.deckkraft * 100, minimum=5, maximum=100, schritt=5, dezimalen=0, einheit="%")
+        deckkraft = Zahl(fl.deckkraft * 100, minimum=0, maximum=100, schritt=5, dezimalen=0, einheit="%")
         deckkraft.valueChanged.connect(lambda w: self._setze(fl, "deckkraft", w / 100))
         erweitert.form.addRow("Deckkraft", deckkraft)
         beschriftung_feinjustage(self, fl, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))
         self.ende()
+
+    def _formel_zeigen(self) -> None:
+        """Integral als Formelbild (mathtext) plus Flächeninhalt anzeigen."""
+        try:
+            formel = self.d.integral_text(self.fl)
+            inhalt = zahl_text(round(self.d.flaecheninhalt(self.fl), 2)).replace(",", "{,}")
+            self.formel.setPixmap(formel_bild(formel[:-1] + rf"\quad A \approx {inhalt}$",
+                                              self.palette().color(QPalette.WindowText).name(),
+                                              self.devicePixelRatioF()))
+        except Exception:  # z. B. Funktion gerade ungültig
+            self.formel.setText("–")
 
     def _schnittstellen(self) -> None:
         d, fl = self.d, self.fl

@@ -473,3 +473,37 @@ def test_strecke_verbindet_zwei_punkte_mit_ueberstrich(fenster):
     assert lesbar(s.name) == "".join(z + "\u0305" for z in p.name + q.name)
     knopf.click()
     assert s.name == f"{p.name}{q.name}"
+
+
+def test_schriftgroesse_kontrollkaestchen_und_deckkraft_null(fenster):
+    from funktionen_zeichnen.gui.eingaben import Zahl
+
+    f = fenster.d.funktion("-0,5x^2+4")
+    g = fenster.d.funktion("0,5x+1")
+    fl = fenster.d.flaeche(f, -3, 2, unten=g)
+    fenster._diagramm_setzen(fenster.d, None, auswahl_id=fl.id, verlauf_neu=False)
+    formular = fenster.eigenschaften.widget()
+    assert not formular.formel.pixmap().isNull()  # Integral als Formelbild
+    eigene = next(k for k in formular.findChildren(QtWidgets.QCheckBox) if k.text() == "eigene")
+    groesse = next(z for z in formular.findChildren(Zahl) if z.suffix().strip() == "pt"
+                   and z.value() == fenster.d.achsen.schriftgroesse_pt)
+    assert not groesse.isEnabled()
+    eigene.setChecked(True)
+    groesse.stepUp()
+    assert fl.beschriftung_groesse_pt == fenster.d.achsen.schriftgroesse_pt + 1  # von der aktuellen Größe aus
+    eigene.setChecked(False)
+    assert fl.beschriftung_groesse_pt is None
+    deckkraft = next(z for z in formular.findChildren(Zahl) if z.suffix().strip() == "%")
+    deckkraft.setValue(0)
+    assert fl.deckkraft == 0
+
+
+def test_dreieck_ausserhalb_hinweis(fenster):
+    g = fenster.d.funktion("0,5x+1")
+    dr = fenster.d.steigungsdreieck(g, 2, 4)
+    fenster._diagramm_setzen(fenster.d, None, auswahl_id=dr.id, verlauf_neu=False)
+    formular = fenster.eigenschaften.widget()
+    assert formular.ausserhalb.isHidden()
+    dr.x2 = 5.5
+    formular.geaendert.emit()
+    assert not formular.ausserhalb.isHidden()

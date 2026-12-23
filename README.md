@@ -184,6 +184,9 @@ als `$\overline{AB}$`.
 
 Jede Beschriftung lässt sich unter **Erweitert** nachjustieren: verschieben (mm nach rechts/oben),
 Schriftgröße und ein optionaler weißer Hintergrund.
+Im Formular einer Fläche steht das zugehörige Integral als Formel (mit Flächeninhalt). Ein
+Steigungsdreieck, das über den Bildrand hinausragt, wird abgeschnitten gezeichnet; sein rechter
+Winkel wird bei flachen Dreiecken kleiner, damit er im Dreieck bleibt.
 Mit dem **Häkchen** in der Ebenenliste lässt sich jede Ebene ausblenden: Sie wird nicht gezeichnet
 (auch nicht beim Exportieren/Kopieren), bleibt aber erhalten – praktisch, um nur die verschobene
 Funktion g(x) = f(x-2) zu zeigen. In Python: `d.funktion("x^2", sichtbar=False)`.

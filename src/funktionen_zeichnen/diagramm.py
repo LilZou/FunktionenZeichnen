@@ -1031,11 +1031,23 @@ class Diagramm:
         if fl.beschriftung == "inhalt":
             return rf"$A \approx {zahl_text(round(self.flaecheninhalt(fl), 2)).replace(',', '{,}')}$"
         if fl.beschriftung == "integral":
-            a, b = (self.zahl_beschriftung(self.x, w).strip("$") for w in (fl.von, fl.bis))
-            a, b = (t.replace(",", "{,}") for t in (a, b))
-            innen = f"{fl.oben.id}(x)" if fl.unten is None else f"({fl.oben.id}(x) - {fl.unten.id}(x))"
-            return rf"$\int_{{{a}}}^{{{b}}} {innen}\,dx$"
+            return self.integral_text(fl)
         return fl.beschriftung
+
+    def integral_text(self, fl: Flaeche) -> str:
+        """Das Integral zur Fläche als Formel, z. B. $\\int_{-2}^{1} (f(x) - g(x))\\,dx$."""
+        a, b = (self.zahl_beschriftung(self.x, w).strip("$") for w in (fl.von, fl.bis))
+        a, b = (t.replace(",", "{,}") for t in (a, b))
+        innen = f"{fl.oben.id}(x)" if fl.unten is None else f"({fl.oben.id}(x) - {fl.unten.id}(x))"
+        return rf"$\int_{{{a}}}^{{{b}}} {innen}\,dx$"
+
+    def dreieck_im_bild(self, d: Steigungsdreieck) -> bool:
+        """Liegen beide Ecken des Steigungsdreiecks im sichtbaren Bereich?"""
+        try:
+            y1, y2 = (float(v) for v in self.werte(d.funktion)(np.array([d.x1, d.x2])))
+        except Exception:
+            return False
+        return self._im_bereich(d.x1, y1) and self._im_bereich(d.x2, y2)
 
     def punkt_lage(self, p: Punkt) -> tuple[float, float]:
         if p.kreis is not None:
@@ -1104,33 +1116,59 @@ class Diagramm:
         werte = self.werte(d.funktion)
         x1, x2 = d.x1, d.x2
         y1, y2 = (float(v) for v in werte(np.array([x1, x2])))
-        if not (self._im_bereich(x1, y1) and self._im_bereich(x2, y2)):
+        if not all(math.isfinite(v) for v in (y1, y2)):
             return
         farbe = d.farbe or self._farbe(d.funktion)
         ecke = (x2, y1) if d.form == "unten" else (x1, y2)
-        ax.plot([x1, ecke[0], x2], [y1, ecke[1], y2], color=farbe, linewidth=d.staerke_pt,
-                linestyle=(0, (3, 2)), zorder=z, clip_on=False)
+        # ragt das Dreieck aus dem Bild, wird es am Rand abgeschnitten (statt ganz zu verschwinden)
+        self._linienzug(ax, [x1, ecke[0], x2], [y1, ecke[1], y2], z, color=farbe, linewidth=d.staerke_pt,
+                        linestyle=(0, (3, 2)))
 
-        if d.rechter_winkel:
+        # rechter Winkel: höchstens 45 % der kürzeren Kathete, damit er im Dreieck bleibt
+        katheten_mm = (abs(x2 - x1) * self._mm_pro_x(), abs(y2 - y1) * self._mm_pro_y())
+        radius = min(4.0, 0.45 * min(katheten_mm))
+        if d.rechter_winkel and radius >= 0.8 and self._im_bereich(*ecke):
             self._winkel(ax, Winkel(ecke, (x1, y1) if d.form == "unten" else (x2, y2),
                                     (x2, y2) if d.form == "unten" else (x1, y1),
-                                    beschriftung=None, radius_mm=4.0, farbe=farbe,
+                                    beschriftung=None, radius_mm=radius, farbe=farbe,
                                     staerke_pt=0.7, fuellen=False), z + 1)
 
-        # Beschriftungen außen an den Katheten
+        # Beschriftungen außen an den Katheten – an der Mitte des sichtbaren Teils
         dx_wert, dy_wert = x2 - x1, y2 - y1
         waag_y = ecke[1]
         senk_x = ecke[0]
         innen_oben = (y2 > y1) if d.form == "unten" else (y1 > y2)  # liegt das Dreieck über der waagrechten Kathete?
         innen_rechts = (x1 > x2) if d.form == "unten" else (x2 > x1)
         if d.beschriftung_dx:
-            text = self.zahl_beschriftung(self.x, dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
-            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2,
-                             element=d)
+            mitte = self._sichtbare_mitte(x1, x2, self.x)
+            if mitte is not None and self.y.start <= waag_y <= self.y.ende:
+                text = self.delta_text(self.x, dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
+                self._text_neben(ax, mitte, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2,
+                                 element=d)
         if d.beschriftung_dy:
-            text = self.zahl_beschriftung(self.y, dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
-            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, z + 5,
-                             1.2, element=d)
+            mitte = self._sichtbare_mitte(y1, y2, self.y)
+            if mitte is not None and self.x.start <= senk_x <= self.x.ende:
+                text = self.delta_text(self.y, dy_wert, self.x) if d.beschriftung_dy == "auto" else d.beschriftung_dy
+                self._text_neben(ax, senk_x, mitte, text, "links" if innen_rechts else "rechts", farbe, z + 5,
+                                 1.2, element=d)
+
+    @staticmethod
+    def _sichtbare_mitte(a: float, b: float, achse: Achse) -> float | None:
+        von, bis = max(min(a, b), achse.start), min(max(a, b), achse.ende)
+        return (von + bis) / 2 if von <= bis else None
+
+    def delta_text(self, achse: Achse, wert: float, andere: Achse | None = None) -> str:
+        """Δx bzw. Δy am Steigungsdreieck: wie die Zahlen an der Achse, aber lesbar gerundet.
+
+        Ist die andere Achse in π eingeteilt und der Wert ein Vielfaches von π (Δy = π/3 bei y = x),
+        wird er ebenfalls mit π geschrieben statt als 1,0471975512.
+        """
+        text = self.zahl_beschriftung(achse, wert)
+        if achse.pi_einheit or abs(wert - round(wert, 3)) < 1e-9:
+            return text
+        if andere is not None and andere.pi_einheit and pi_text(wert) not in (None, "0"):
+            return pi_text(wert)
+        return "≈ " + zahl_text(round(wert, 2))
 
     def _winkel(self, ax, w: Winkel, z: float) -> None:
         # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
