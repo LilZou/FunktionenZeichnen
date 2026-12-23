@@ -1,0 +1,294 @@
+"""„Autofokus“: einen sinnvollen Zeichenbereich für Funktionen vorschlagen.
+
+Vorgehen wie bei Wolfram Alpha: Zuerst werden die interessanten Stellen gesucht – Nullstellen,
+Extrem- und Wendestellen, Polstellen und Ränder der Definitionsmenge. Der x-Bereich umfasst diese
+Stellen (und den Ursprung), der y-Bereich die Funktionswerte dort. Ausreißer an Polstellen werden
+abgeschnitten. Zum Schluss werden Bereich und Schrittweite auf runde Werte gebracht.
+
+Gesucht wird numerisch auf einem Raster von −1000 bis 1000, das in der Nähe des Ursprungs
+besonders fein ist. Die Ableitungen rechnet sympy aus, wo das geht.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+import sympy as sp
+
+from .term import X, auswerter, term_einlesen
+
+GRENZE = 1000.0          # so weit wird nach interessanten Stellen gesucht
+MAX_STELLEN = 10         # bei periodischen Funktionen nur die nächsten am Ursprung
+ZIEL_SCHRITTE = 10       # etwa so viele Kästchen pro Achse
+STANDARD_BREITE = 10.0   # x-Bereich, wenn es keine interessanten Stellen gibt (z. B. e^x)
+
+_RASTER = np.sinh(np.linspace(-math.asinh(GRENZE), math.asinh(GRENZE), 20001))
+
+
+@dataclass
+class Stellen:
+    """Interessante Stellen einer Funktion."""
+    x: list[float]                    # alle interessanten x-Werte
+    y: list[float]                    # y-Werte an Extrem- und Wendestellen
+    y0: float | None = None           # y-Achsenabschnitt
+    pol: bool = False                 # hat Sprünge ins Unendliche (Polstellen)
+
+
+@dataclass
+class Vorschlag:
+    x_start: float
+    x_ende: float
+    x_schritt: float
+    y_start: float
+    y_ende: float
+    y_schritt: float
+
+
+# ---------------------------------------------------------------------------- interessante Stellen
+
+def _vorzeichenwechsel(werte: np.ndarray) -> list[tuple[int, int]]:
+    """Paare (i, j) benachbarter Rasterpunkte mit Wert ≠ 0, zwischen denen das Vorzeichen wechselt.
+
+    Werte, die genau 0 sind, werden übersprungen: So zählt x³ bei 0 als Nullstelle, x² aber nicht
+    (dort gibt es keinen Vorzeichenwechsel), und e^x, das irgendwann auf 0 „abrundet“, auch nicht.
+    """
+    vz = np.sign(werte)
+    i = np.nonzero(np.isfinite(werte) & (vz != 0))[0]
+    if i.size < 2:
+        return []
+    nachbarn = (i[1:] - i[:-1]) <= 3  # über Lücken der Definitionsmenge hinweg nicht verbinden
+    wechsel = (vz[i[:-1]] != vz[i[1:]]) & nachbarn
+    return list(zip(i[:-1][wechsel], i[1:][wechsel]))
+
+
+def _ableitungen(term, kontext, name):
+    """f′ und f″ als Auswerter – mit sympy, sonst numerisch aus den Rasterwerten (None)."""
+    if not isinstance(term, str):
+        return None, None
+    try:
+        ausdruck = term_einlesen(term, kontext, name)
+        d1 = sp.diff(ausdruck, X)
+        d2 = sp.diff(d1, X)
+        if any(a.has(k) for a in (d1, d2) for k in (sp.Derivative, sp.DiracDelta, sp.Subs)):
+            return None, None  # z. B. |x| oder floor(x): lieber numerisch
+        return auswerter(_als_text(d1)), auswerter(_als_text(d2))
+    except Exception:  # sympy kann bei exotischen Termen vieles werfen
+        return None, None
+
+
+def _als_text(ausdruck: sp.Expr):
+    """sympy-Ausdruck direkt auswertbar machen (auswerter erwartet Text oder Funktion)."""
+    roh = sp.lambdify(X, ausdruck, modules="numpy")
+    return lambda x: roh(x)
+
+
+@lru_cache(maxsize=256)
+def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
+    kontext = dict(kontext_eintraege)
+    f = auswerter(term, kontext, name)
+    xs = _RASTER
+    ys = f(xs)
+    d1, d2 = _ableitungen(term, kontext, name)
+    try:
+        ys1 = d1(xs) if d1 else np.gradient(ys, xs)
+        ys2 = d2(xs) if d2 else np.gradient(ys1, xs)
+    except Exception:  # Ableitung lässt sich nicht auswerten → numerisch
+        ys1 = np.gradient(ys, xs)
+        ys2 = np.gradient(ys1, xs)
+
+    skala = np.nanmedian(np.abs(ys)) if np.isfinite(ys).any() else 1.0
+    pol = False
+    x_stellen: list[float] = []
+    y_stellen: list[float] = []
+
+    def stetig(i: int, j: int) -> bool:
+        return (np.isfinite(ys[i]) and np.isfinite(ys[j])
+                and abs(ys[i] - ys[j]) < 1e-2 * (abs(ys[i]) + abs(ys[j])) + 1e-3 * (skala + 1))
+
+    for werte, art in ((ys, "null"), (ys1, "extrem"), (ys2, "wende")):
+        for i, j in _vorzeichenwechsel(werte):
+            x = (xs[i] + xs[j]) / 2
+            x_stellen.append(x)
+            if art == "null":
+                if not stetig(i, j) and np.isfinite(ys[i]) and np.isfinite(ys[j]):
+                    pol = True  # Vorzeichenwechsel mit Sprung, z. B. 1/x bei 0
+                continue
+            y = float(f(np.array([x]))[0])
+            if not math.isfinite(y) or abs(y) > 1e4 * (skala + 1):
+                pol = True      # „Extremstelle“ mitten in einer Polstelle, z. B. 1/x² bei 0
+            elif stetig(i, j):
+                y_stellen.append((x, y))
+    # Ränder der Definitionsmenge (z. B. ln(x) bei 0, sqrt(x-2) bei 2) – aber nicht dort, wo die
+    # Werte nur zu groß für den Rechner werden (e^x bei x ≈ 710)
+    endlich = np.isfinite(ys)
+    for i in np.nonzero(endlich[:-1] != endlich[1:])[0]:
+        j = i + 1 if endlich[i + 1] else i
+        if abs(ys[j]) < 1e100:
+            x_stellen.append(float(xs[j]))
+    y0 = float(f(np.array([0.0]))[0])
+
+    # nahe beieinander liegende Stellen zusammenfassen
+    x_stellen = sorted(x_stellen)
+    zusammen: list[float] = []
+    for x in x_stellen:
+        if not zusammen or abs(x - zusammen[-1]) > 1e-6 * max(1.0, abs(x)):
+            zusammen.append(x)
+    # viele Stellen (periodisch, z. B. sin): nur die nächsten am Ursprung
+    if len(zusammen) > MAX_STELLEN:
+        radius = sorted(abs(x) for x in zusammen)[MAX_STELLEN - 1] * (1 + 1e-9)
+        zusammen = [x for x in zusammen if abs(x) <= radius]
+        y_stellen = [(x, y) for x, y in y_stellen if abs(x) <= radius]
+    return Stellen(zusammen, [y for _, y in y_stellen if math.isfinite(y)],
+                   y0 if math.isfinite(y0) else None, pol)
+
+
+def interessante_stellen(d, f) -> Stellen:
+    kontext = d.termkontext()
+    eintraege = tuple(sorted((k, v) for k, v in kontext.items() if isinstance(v, str)))
+    try:
+        return _stellen_gecacht(f.term, eintraege, f.id)
+    except (ValueError, TypeError):
+        return Stellen([], [])
+
+
+# ---------------------------------------------------------------------------- Bereich
+
+def _runder_schritt(wunsch: float, pi: bool) -> float:
+    if pi:
+        werte = [m * math.pi for m in (1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 4, 5, 10, 20, 50, 100)]
+    else:
+        werte = [m * 10.0 ** e for e in range(-3, 7) for m in (1, 2, 2.5, 5)]
+    return min(werte, key=lambda s: abs(math.log(s / wunsch)))
+
+
+def _runden(von: float, bis: float, pi: bool) -> tuple[float, float, float]:
+    schritt = _runder_schritt((bis - von) / ZIEL_SCHRITTE, pi)
+    start = math.floor(von / schritt + 0.02) * schritt  # 2 % Spielraum gegen Rundungsreste
+    ende = math.ceil(bis / schritt - 0.02) * schritt
+    return round(start, 10), round(ende, 10), schritt
+
+
+def x_bereich(d, funktionen) -> tuple[float, float]:
+    """Ungerundeter x-Bereich, der alle interessanten Stellen (und den Ursprung) zeigt."""
+    xs = [0.0]
+    for f in funktionen:
+        xs += interessante_stellen(d, f).x
+        if f.von is not None:
+            xs.append(f.von)
+        if f.bis is not None:
+            xs.append(f.bis)
+    von, bis = min(xs), max(xs)
+    if -STANDARD_BREITE / 2 <= von and bis <= STANDARD_BREITE / 2:
+        return -STANDARD_BREITE / 2, STANDARD_BREITE / 2   # passt ins übliche −5 … 5
+    if bis - von < STANDARD_BREITE * 0.8:
+        # wenige, nahe Stellen (z. B. x², 2x+1, ln x): Standardbreite um diese Stellen herum
+        mitte = (von + bis) / 2
+        return mitte - STANDARD_BREITE / 2, mitte + STANDARD_BREITE / 2
+    rand = 0.12 * (bis - von)
+    return von - rand, bis + rand
+
+
+def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
+    """y-Bereich: um die y-Werte der interessanten Stellen herum (Extrema, Nullstellen …).
+
+    Gibt es dafür zu wenige (z. B. e^x), zählen die Funktionswerte im x-Bereich – ohne die
+    äußersten 3 %, damit Polstellen den Bereich nicht ins Unendliche ziehen.
+    """
+    stellen_y = [0.0]
+    stichprobe_y = [0.0]
+    mit_pol = False
+    xs = np.linspace(von, bis, 2001)
+    for f in funktionen:
+        try:
+            ys = d.werte(f)(xs)
+        except (ValueError, TypeError):
+            continue
+        if f.von is not None:
+            ys = np.where(xs >= f.von, ys, np.nan)
+        if f.bis is not None:
+            ys = np.where(xs <= f.bis, ys, np.nan)
+        ys = ys[np.isfinite(ys)]
+        if ys.size:
+            stichprobe_y += [float(np.percentile(ys, 3)), float(np.percentile(ys, 97))]
+        st = interessante_stellen(d, f)
+        stellen_y += st.y
+        mit_pol |= st.pol
+    unten, oben = min(stellen_y), max(stellen_y)
+    if oben - unten > 1e-9:
+        rand = 0.25 * (oben - unten)
+        unten, oben = unten - rand, oben + rand
+        if mit_pol:  # bei Polstellen auch die Äste zeigen
+            unten, oben = min(unten, min(stichprobe_y)), max(oben, max(stichprobe_y))
+    else:
+        unten, oben = min(stichprobe_y), max(stichprobe_y)
+        if oben - unten < 1e-9:
+            unten, oben = unten - 1, oben + 1
+        rand = 0.08 * (oben - unten)
+        unten, oben = unten - (rand if unten < 0 else 0.5 * rand), oben + (rand if oben > 0 else 0.5 * rand)
+    return unten, oben
+
+
+def vorschlag(d, funktionen=None) -> Vorschlag | None:
+    """Bereich, in dem alle (sichtbaren) Funktionen gut zu sehen sind; None ohne Funktionen."""
+    funktionen = [f for f in (funktionen if funktionen is not None else d.funktionen) if f.sichtbar]
+    if not funktionen:
+        return None
+    xv, xb = x_bereich(d, funktionen)
+    yv, yb = y_bereich(d, funktionen, xv, xb)
+    # y-Werte am Rand prüfen: Stellen außerhalb des endgültigen x-Bereichs nicht mitnehmen
+    x_start, x_ende, x_schritt = _runden(xv, xb, d.x.pi_einheit)
+    y_start, y_ende, y_schritt = _runden(yv, yb, d.y.pi_einheit)
+    return Vorschlag(x_start, x_ende, x_schritt, y_start, y_ende, y_schritt)
+
+
+def anwenden(d, v: Vorschlag) -> None:
+    """Vorschlag übernehmen; Unterteilung passend zur neuen Schrittweite."""
+    for achse, start, ende, schritt in ((d.x, v.x_start, v.x_ende, v.x_schritt),
+                                        (d.y, v.y_start, v.y_ende, v.y_schritt)):
+        achse.start, achse.ende, achse.schritt = start, ende, schritt
+        if achse.subschritt:
+            mantisse = schritt / 10 ** math.floor(math.log10(schritt))
+            achse.subschritt = schritt / (5 if math.isclose(mantisse, 2.5) else 2)
+        achse.beschriftung_schritt = None
+
+
+# ---------------------------------------------------------------------------- gut sichtbar?
+
+def gut_sichtbar(d, f) -> bool:
+    """Ist die Funktion im aktuellen Bereich ordentlich zu sehen?
+
+    Ja, wenn der Graph auf mindestens 30 % der Breite im Bild verläuft und – falls es
+    interessante Stellen gibt – wenigstens eine davon im Bild liegt.
+    """
+    xs = np.linspace(d.x.start, d.x.ende, 801)
+    try:
+        ys = d.werte(f)(xs)
+    except (ValueError, TypeError):
+        return True  # fehlerhafter Term: dafür gibt es eine eigene Meldung
+    im_bild = np.isfinite(ys) & (ys >= d.y.start) & (ys <= d.y.ende)
+    if f.von is not None or f.bis is not None:
+        definiert = np.ones_like(xs, dtype=bool)
+        if f.von is not None:
+            definiert &= xs >= f.von
+        if f.bis is not None:
+            definiert &= xs <= f.bis
+        if not definiert.any():
+            return False
+        anteil = im_bild[definiert].mean()
+    else:
+        anteil = im_bild.mean()
+    if anteil < 0.3:
+        return False
+    stellen = interessante_stellen(d, f).x
+    if not stellen:
+        return True
+    werte = d.werte(f)
+    for x in stellen:
+        if d.x.start <= x <= d.x.ende:
+            y = float(werte(np.array([x]))[0])
+            if not math.isfinite(y) or d.y.start <= y <= d.y.ende:
+                return True
+    return False

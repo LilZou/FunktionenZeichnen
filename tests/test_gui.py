@@ -338,3 +338,39 @@ def test_haekchen_blendet_aus(fenster):
     fenster.rueckgaengig()
     fenster.rueckgaengig()
     assert fenster.d.ist_sichtbar("zahlen")
+
+
+def test_autofokus_erste_funktion_und_hinweis(fenster):
+    d = fenster.d
+    fenster.funktion_hinzufuegen()
+    fenster.eigenschaften.widget()._term_aendern("0,001x^4-10")
+    fenster._verlauf_timer.stop()
+    fenster._verlauf_merken()                          # Tipp-Pause: Term ist im Verlauf
+    fenster._autofokus_timer.stop()
+    fenster._autofokus_pruefen()                       # erste Funktion: automatisch angepasst
+    assert d.x.start <= -10 <= 10 <= d.x.ende and d.y.start <= -10
+    assert not fenster.vorschau.leiste.isHidden()      # „Bereich an f angepasst …“
+
+    fenster.rueckgaengig()                             # zurück zu −5 … 5, keine erneute Automatik
+    assert (fenster.d.x.start, fenster.d.x.ende) == (-5, 5)
+    fenster._autofokus_pruefen()
+    assert (fenster.d.x.start, fenster.d.x.ende) == (-5, 5)
+    assert fenster.vorschau.leiste_knopf.isVisibleTo(fenster.vorschau)  # Hinweis mit Knopf
+    fenster.vorschau.leiste_knopf.click()              # „Bereich anpassen“
+    assert fenster.d.x.ende >= 10 and fenster.vorschau.leiste.isHidden()
+
+
+def test_autofokus_weitere_funktion_nur_hinweis(fenster):
+    fenster.funktion_hinzufuegen()
+    fenster.eigenschaften.widget()._term_aendern("x^2")
+    fenster.funktion_hinzufuegen()
+    fenster.eigenschaften.widget()._term_aendern("(x-20)^2-30")
+    fenster._autofokus_pruefen()
+    d = fenster.d
+    assert (d.x.start, d.x.ende) == (-5, 5)            # nichts automatisch verändert
+    assert "g" in fenster.vorschau.leiste_text.text()
+    fenster.vorschau.leiste.findChild(QtWidgets.QToolButton).click()   # × : nicht mehr fragen
+    fenster._autofokus_pruefen()
+    assert fenster.vorschau.leiste.isHidden()
+    fenster.alles_zeigen()
+    assert d.x.ende >= 25 and d.y.start <= -30

@@ -43,6 +43,13 @@ Einheitskreis, Kreis, Winkel am Kreis, Strecke). **Exportieren** speichert SVG (
 In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sich an),
 **Ziehen** verschiebt den Ausschnitt (rastet am Gitter ein).
 
+**Autofokus:** Bei der ersten Funktion eines neuen Diagramms passt sich der Bereich nach einer
+kurzen Tipp-Pause automatisch an, falls sie sonst kaum zu sehen wäre (z. B. `0,001x^4 - 10`).
+Liegt eine weitere Funktion außerhalb, erscheint unter der Vorschau ein Hinweis mit
+„Bereich anpassen“. **Alles zeigen** (Strg+Umschalt+A) passt den Bereich an alle sichtbaren
+Funktionen an. Gesucht werden Nullstellen, Extrem- und Wendestellen, Polstellen und Ränder der
+Definitionsmenge (`src/funktionen_zeichnen/autofokus.py`). Strg+Z nimmt jede Anpassung zurück.
+
 Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Unter **Erweitert** beim
 Koordinatensystem: Einteilung in Vielfachen von π, Skala nur in einem Teilbereich
 (z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`.
@@ -59,6 +66,7 @@ die x-Achse (siehe `beispiele/einheitskreis.py`).
 | Strg+F / Strg+P | neue Funktion / neuer Punkt |
 | Entf | gewählte Ebene entfernen (in der Ebenenliste) |
 | Strg+0 | Bereich auf −5 … 5 zurücksetzen |
+| Strg+Umschalt+A | Alles zeigen (Autofokus) |
 | Strg+N / Strg+O / Strg+S / Strg+Umschalt+S | Neu / Öffnen / Speichern / Speichern unter |
 | Strg+E / Strg+Umschalt+C | Exportieren / Kopieren |
 

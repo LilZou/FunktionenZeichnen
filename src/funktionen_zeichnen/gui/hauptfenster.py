@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
 from ..diagramm import Achse, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel, _gerade_m_b
 from .eigenschaften import KoordinatenFormular, formular_fuer
@@ -85,6 +86,9 @@ class Hauptfenster(QMainWindow):
         self._gespeichert = ""
         self._verlauf_timer = QTimer(self, singleShot=True, interval=400)
         self._verlauf_timer.timeout.connect(self._verlauf_merken)
+        # Autofokus erst nach einer Tipp-Pause prüfen, sonst springt das Bild bei jedem Zeichen
+        self._autofokus_timer = QTimer(self, singleShot=True, interval=900)
+        self._autofokus_timer.timeout.connect(self._autofokus_pruefen)
 
         self._werkzeugleiste()
 
@@ -159,6 +163,8 @@ class Hauptfenster(QMainWindow):
 
         self.vorschau = Vorschau()
         self.vorschau.bereich_geaendert.connect(self._bereich_per_maus)
+        self.vorschau.hinweis_knopf.connect(self.alles_zeigen)
+        self.vorschau.hinweis_weg.connect(self._hinweis_verwerfen)
         haupt = QSplitter()
         haupt.addWidget(links)
         haupt.addWidget(self.vorschau)
@@ -187,6 +193,8 @@ class Hauptfenster(QMainWindow):
             None,
             ("Rückgängig", QKeySequence.StandardKey.Undo, self.rueckgaengig),
             ("Wiederholen", QKeySequence.StandardKey.Redo, self.wiederholen),
+            None,
+            ("Alles zeigen", QKeySequence("Ctrl+Shift+A"), self.alles_zeigen),
         ]
         for eintrag in aktionen:
             if eintrag is None:
@@ -212,8 +220,11 @@ class Hauptfenster(QMainWindow):
             alt = self.koordinaten_platz.takeAt(0).widget()
             if alt:
                 alt.deleteLater()
+        if verlauf_neu:  # neues Diagramm: Autofokus darf; geöffnete Datei: Bereich ist gewollt
+            self._bereich_von_hand = pfad is not None
+            self._verworfen: set = set()
         self.koordinaten = KoordinatenFormular(d)
-        self.koordinaten.geaendert.connect(self._etwas_geaendert)
+        self.koordinaten.geaendert.connect(self._bereich_per_hand)
         self.koordinaten_platz.addWidget(self.koordinaten)
         funktionen = d.funktionen
         auswahl = funktionen[-1] if funktionen else "gitter"
@@ -290,8 +301,81 @@ class Hauptfenster(QMainWindow):
         self._markieren(True)
         self.vorschau.zeichnen(self.d)
         self._verlauf_timer.start()
+        self._autofokus_timer.start()
+
+    def _bereich_per_hand(self) -> None:
+        self._bereich_von_hand = True
+        self._etwas_geaendert()
+
+    # ------------------------------------------------------------------ Autofokus
+
+    def _sichtbare_funktionen(self) -> list[Funktion]:
+        ergebnis = []
+        for f in self.d.funktionen:
+            if not f.sichtbar:
+                continue
+            try:
+                self.d.werte(f)
+            except (ValueError, TypeError):
+                continue
+            ergebnis.append(f)
+        return ergebnis
+
+    def _autofokus_pruefen(self) -> None:
+        """Nach einer Tipp-Pause: Liegen Funktionen außerhalb? Bei der ersten Funktion gleich anpassen."""
+        funktionen = self._sichtbare_funktionen()
+        schlecht = [f for f in funktionen if not autofokus.gut_sichtbar(self.d, f)]
+        if not schlecht:
+            self.vorschau.hinweis(None)
+            return
+        if len(funktionen) == 1 and not self._bereich_von_hand:
+            if self._bereich_anpassen(funktionen):
+                self.vorschau.hinweis(f"Bereich an {funktionen[0].id} angepasst – Strg+Z macht das rückgängig.")
+                return
+        offen = [f for f in schlecht if (f.id, f.term) not in self._verworfen]
+        if not offen:
+            self.vorschau.hinweis(None)
+            return
+        namen = ", ".join(f.id for f in offen)
+        text = (f"{namen} liegt außerhalb des Bereichs oder ist kaum zu sehen."
+                if len(offen) == 1 else f"{namen} liegen außerhalb des Bereichs oder sind kaum zu sehen.")
+        self.vorschau.hinweis(text, "Bereich anpassen")
+
+    def _hinweis_verwerfen(self) -> None:
+        """× gedrückt: für diese Terme nicht mehr nachfragen."""
+        for f in self._sichtbare_funktionen():
+            if not autofokus.gut_sichtbar(self.d, f):
+                self._verworfen.add((f.id, f.term))
+
+    def _bereich_anpassen(self, funktionen) -> bool:
+        v = autofokus.vorschlag(self.d, funktionen)
+        if v is None:
+            return False
+        vorher = (self.d.x.start, self.d.x.ende, self.d.x.schritt, self.d.y.start, self.d.y.ende, self.d.y.schritt)
+        if vorher == (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt):
+            return False
+        autofokus.anwenden(self.d, v)
+        try:
+            pruefe_groesse(self.d)
+        except ValueError:  # z. B. extrem schmale Schritte – lieber nichts ändern
+            (self.d.x.start, self.d.x.ende, self.d.x.schritt,
+             self.d.y.start, self.d.y.ende, self.d.y.schritt) = vorher
+            return False
+        self.koordinaten.aktualisieren()
+        self._etwas_geaendert()
+        return True
+
+    def alles_zeigen(self) -> None:
+        """Strg+Umschalt+A: Bereich so wählen, dass alle sichtbaren Funktionen gut zu sehen sind."""
+        funktionen = self._sichtbare_funktionen()
+        if not funktionen:
+            self._hinweis("Es gibt noch keine (sichtbare) Funktion.")
+            return
+        self._bereich_anpassen(funktionen)
+        self.vorschau.hinweis(None)
 
     def _bereich_per_maus(self) -> None:
+        self._bereich_von_hand = True
         self.koordinaten.aktualisieren()
         self._etwas_geaendert()
 
@@ -331,6 +415,10 @@ class Hauptfenster(QMainWindow):
         d = aus_dict(tomllib.loads(self._verlauf[neu]))
         self._diagramm_setzen(d, self.pfad, auswahl_id=auswahl_id, verlauf_neu=False)
         self._markieren(self._verlauf[neu] != self._gespeichert)
+        # wer rückgängig macht, will den Bereich so – nicht gleich wieder automatisch anpassen
+        self._autofokus_timer.stop()
+        self._bereich_von_hand = True
+        self.vorschau.hinweis(None)
 
     def rueckgaengig(self) -> None:
         self._verlauf_springen(-1)

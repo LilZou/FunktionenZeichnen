@@ -10,7 +10,7 @@ import math
 
 from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from ..diagramm import RAND_CM, Diagramm
 from .eingaben import PI_SCHRITTE, RUNDE_SCHRITTE
@@ -48,6 +48,8 @@ def _einrasten(wert: float, raster: float, runden=round) -> float:
 
 class Vorschau(QWidget):
     bereich_geaendert = Signal()  # nach Zoomen oder Verschieben mit der Maus
+    hinweis_knopf = Signal()      # Knopf in der Hinweisleiste (z. B. „Bereich anpassen“)
+    hinweis_weg = Signal()        # Hinweisleiste mit × geschlossen
 
     def __init__(self):
         super().__init__()
@@ -67,6 +69,7 @@ class Vorschau(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.bild, 1)
+        layout.addWidget(self._hinweisleiste())
         layout.addWidget(self.meldung)
         layout.addWidget(self.hilfe)
         self._pixmap: QPixmap | None = None
@@ -76,6 +79,38 @@ class Vorschau(QWidget):
         self._zoom_basis: dict | None = None
         self._timer = QTimer(self, singleShot=True, interval=150)
         self._timer.timeout.connect(self.jetzt_zeichnen)
+
+    # ------------------------------------------------------------------ Hinweisleiste
+
+    def _hinweisleiste(self) -> QFrame:
+        self.leiste = QFrame()
+        self.leiste.setObjectName("hinweisleiste")
+        self.leiste.setStyleSheet("#hinweisleiste { border: 1px solid #d4a017; border-radius: 4px; }")
+        zeile = QHBoxLayout(self.leiste)
+        zeile.setContentsMargins(8, 3, 3, 3)
+        self.leiste_text = QLabel()
+        self.leiste_text.setWordWrap(True)
+        self.leiste_knopf = QPushButton()
+        self.leiste_knopf.clicked.connect(self.hinweis_knopf)
+        schliessen = QToolButton(text="×")
+        schliessen.setAutoRaise(True)
+        schliessen.setToolTip("Hinweis ausblenden")
+        schliessen.clicked.connect(lambda: (self.leiste.hide(), self.hinweis_weg.emit()))
+        zeile.addWidget(self.leiste_text, 1)
+        zeile.addWidget(self.leiste_knopf)
+        zeile.addWidget(schliessen)
+        self.leiste.hide()
+        return self.leiste
+
+    def hinweis(self, text: str | None, knopf: str | None = None) -> None:
+        """Hinweis unter der Vorschau zeigen (None: ausblenden)."""
+        if not text:
+            self.leiste.hide()
+            return
+        self.leiste_text.setText(text)
+        self.leiste_knopf.setText(knopf or "")
+        self.leiste_knopf.setVisible(bool(knopf))
+        self.leiste.show()
 
     # ------------------------------------------------------------------ Zeichnen
 
