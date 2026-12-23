@@ -9,7 +9,7 @@ from pathlib import Path
 import tomllib
 
 from PySide6.QtCore import QByteArray, QLibraryInfo, QLocale, QMimeData, QSettings, Qt, QTimer, QTranslator
-from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -336,7 +336,7 @@ class Hauptfenster(QMainWindow):
         ergebnis = []
         for f in self.d.funktionen:
             try:
-                _gerade_m_b(f)
+                _gerade_m_b(f, self.d.termkontext())
             except (ValueError, TypeError):
                 continue
             ergebnis.append(f)
@@ -586,14 +586,26 @@ def _haengt_ab(a, e) -> bool:
         return any(g is e for g in a.geraden) or a.kreis is e
     if isinstance(a, Strecke):
         return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2"))
+    if isinstance(a, Funktion) and isinstance(e, Funktion) and a is not e and isinstance(a.term, str) and e.id:
+        return re.search(rf"(?<![A-Za-z0-9_]){re.escape(e.id)}\s*\(", a.term) is not None
     return False
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
+    if sys.platform == "win32":  # eigene Gruppe in der Taskleiste, damit Windows unser Symbol zeigt
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FunktionenZeichnen")
+        except (AttributeError, OSError):
+            pass
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName(PROGRAMM)
+    app.setDesktopFileName("funktionen-zeichnen")
+    symbol = Path(__file__).with_name("symbol.png")
+    if symbol.exists():
+        app.setWindowIcon(QIcon(str(symbol)))
     uebersetzung = QTranslator(app)  # deutsche Texte in Qt-Dialogen (Farbwahl, Dateiauswahl …)
     if uebersetzung.load("qtbase_de", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(uebersetzung)

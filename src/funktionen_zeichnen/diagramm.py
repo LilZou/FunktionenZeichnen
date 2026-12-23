@@ -314,9 +314,9 @@ def ebenen_name(e) -> str:
     return f"Winkel {e.beschriftung or ''}".strip()
 
 
-def _gerade_m_b(f: Funktion) -> tuple[float, float]:
+def _gerade_m_b(f: Funktion, funktionen=None) -> tuple[float, float]:
     """Steigung und y-Achsenabschnitt einer Geraden (prüft, ob es wirklich eine ist)."""
-    werte = auswerter(f.term)
+    werte = auswerter(f.term, funktionen, f.id)
     y0, y1, y2 = (float(v) for v in werte(np.array([0.0, 1.0, 2.0])))
     m, b = y1 - y0, y0
     if not math.isclose(y2, b + 2 * m, rel_tol=1e-9, abs_tol=1e-9):
@@ -432,6 +432,16 @@ class Diagramm:
         """Lesbare Liste der Ebenen von oben nach unten (wie später in der GUI)."""
         return [ebenen_name(e) for e in reversed(self.ebenen)]
 
+    # ------------------------------------------------------------------ Terme
+
+    def termkontext(self) -> dict:
+        """Name → Term aller Funktionen, damit sich Terme aufeinander beziehen können (g(x) = f(x-2))."""
+        return {f.id: f.term for f in self.funktionen if f.id}
+
+    def werte(self, f: Funktion):
+        """Auswerter für die Funktion f – Bezüge auf andere Funktionen werden eingesetzt."""
+        return auswerter(f.term, self.termkontext(), f.id)
+
     # ------------------------------------------------------------------ Elemente hinzufügen
 
     def funktion(self, term: str | Callable, **einstellungen) -> Funktion:
@@ -506,15 +516,15 @@ class Diagramm:
                 raise ValueError("Ein freier Winkel braucht scheitel, punkt1 und punkt2")
             return tuple(w.scheitel), tuple(w.punkt1), tuple(w.punkt2)
         if w.art == "steigung":
-            m, b = _gerade_m_b(w.geraden[0])
+            m, b = _gerade_m_b(w.geraden[0], self.termkontext())
             if abs(m) < 1e-12:
                 raise ValueError("Die Gerade ist parallel zur x-Achse")
             x0 = -b / m
             nach_oben = (x0 + 1, m) if m > 0 else (x0 - 1, -m)
             return (x0, 0.0), (x0 + 1, 0.0), nach_oben
         if w.art == "schnitt":
-            m1, b1 = _gerade_m_b(w.geraden[0])
-            m2, b2 = _gerade_m_b(w.geraden[1])
+            m1, b1 = _gerade_m_b(w.geraden[0], self.termkontext())
+            m2, b2 = _gerade_m_b(w.geraden[1], self.termkontext())
             if abs(m1 - m2) < 1e-12:
                 raise ValueError("Die Geraden sind parallel")
             xs = (b2 - b1) / (m1 - m2)
@@ -561,7 +571,7 @@ class Diagramm:
             if f is None:
                 raise ValueError(f"Endpunkt {i}: Funktion fehlt")
             x = getattr(s, f"x{i}")
-            return x, float(auswerter(f.term)(np.array([x]))[0])
+            return x, float(self.werte(f)(np.array([x]))[0])
         if art == "lot":
             if tiefe:
                 raise ValueError("Nicht beide Endpunkte können ein Lot sein")
@@ -769,7 +779,7 @@ class Diagramm:
         bis = self.x.ende if f.bis is None else min(f.bis, self.x.ende)
         if von >= bis:
             return
-        werte = auswerter(f.term)
+        werte = self.werte(f)
         xs = np.linspace(von, bis, f.punkte)
         ys = werte(xs)
 
@@ -782,7 +792,7 @@ class Diagramm:
                 solid_capstyle="round", zorder=z + 1)
 
         if f.polstellen_linie:
-            for xp in polstellen(f.term, von, bis):
+            for xp in polstellen(f.term, von, bis, funktionen=self.termkontext(), name=f.id):
                 ax.plot([xp, xp], [self.y.start, self.y.ende], color=farbe, linewidth=0.8,
                         linestyle=(0, (4, 3)), zorder=z)
 
@@ -835,7 +845,7 @@ class Diagramm:
             return p.x, p.y
         if p.auf is None:
             raise ValueError("Punkt braucht y, eine Funktion oder einen Kreis")
-        return p.x, float(auswerter(p.auf.term)(np.array([p.x]))[0])
+        return p.x, float(self.werte(p.auf)(np.array([p.x]))[0])
 
     def _punkt(self, ax, p: Punkt, z: float) -> None:
         x, y = self.punkt_lage(p)
@@ -873,7 +883,7 @@ class Diagramm:
                 ha=ha, va=va, color=farbe, zorder=z, clip_on=False, **extra)
 
     def _dreieck(self, ax, d: Steigungsdreieck, z: float) -> None:
-        werte = auswerter(d.funktion.term)
+        werte = self.werte(d.funktion)
         x1, x2 = d.x1, d.x2
         y1, y2 = (float(v) for v in werte(np.array([x1, x2])))
         if not (self._im_bereich(x1, y1) and self._im_bereich(x2, y2)):

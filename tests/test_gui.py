@@ -274,3 +274,30 @@ def test_einheitskreis_und_pi_achse(fenster):
     assert _haengt_ab(s, k)
     fenster.vorschau.jetzt_zeichnen()
     assert isinstance(schritt, SchrittZahl)
+
+
+def test_funktion_mit_bezug_umbenennen_und_fehlerstil(fenster):
+    from funktionen_zeichnen.gui.hauptfenster import _haengt_ab
+
+    fenster.funktion_hinzufuegen()
+    f = fenster.d.funktionen[0]
+    fenster.eigenschaften.widget()._term_aendern("x^2")
+    fenster.funktion_hinzufuegen()
+    g = fenster.d.funktionen[1]
+    formular = fenster.eigenschaften.widget()
+    formular._term_aendern(f"{f.id}(x-2)")
+    assert g.term == f"{f.id}(x-2)" and formular.term_fehler.isHidden()
+    assert _haengt_ab(g, f) and not _haengt_ab(f, g)
+
+    formular._term_aendern("q(x)")                      # Tippfehler: alter Term bleibt
+    assert g.term == f"{f.id}(x-2)"
+    assert "background" not in formular.term.styleSheet()   # Text bleibt lesbar (auch dunkles Design)
+
+    fenster.liste.setCurrentRow(fenster.liste.count() - 1 - fenster.d.ebenen.index(f))
+    formular_f = fenster.eigenschaften.widget()
+    formular_f._name_aendern("p")
+    assert f.id == "p" and g.term == "p(x-2)"
+    formular_f._name_aendern("sin")                     # reservierter Name wird abgelehnt
+    assert f.id == "p"
+    formular_f._term_aendern("g(x)")                    # Kreisbezug p → g → p
+    assert f.term == "x^2" and "Kreisbezug" in formular_f.term_fehler.text()

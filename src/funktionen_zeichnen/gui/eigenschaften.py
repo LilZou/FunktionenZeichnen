@@ -21,10 +21,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..diagramm import FESTE_EBENEN, Diagramm, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel
-from ..term import term_einlesen
+from ..term import RESERVIERTE_NAMEN, term_einlesen
 from .eingaben import (
     FEHLER_STIL,
     Aufklapper,
+    fehler_textstil,
     FarbKnopf,
     SchrittZahl,
     Zahl,
@@ -318,7 +319,7 @@ class FunktionFormular(Formular):
         term_zeile.addWidget(self.term)
         self.form.addRow("Term", term_zeile)
         self.term_fehler = hinweis("")
-        self.term_fehler.setStyleSheet("color: #c0392b;")
+        self.term_fehler.setStyleSheet(fehler_textstil())
         self.term_fehler.hide()
         self.form.addRow(self.term_fehler)
 
@@ -353,12 +354,19 @@ class FunktionFormular(Formular):
         self.schalter(f, "polstellen_linie", "Polstellen gestrichelt einzeichnen", form=erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Terme: 0,5x^2 · 2sin(x) · e^(-x) · ln(x) · sqrt(x) · log(x; 2). "
-                                 "Dezimalkomma, Argumente mit Semikolon trennen."))
+                                 "Dezimalkomma, Argumente mit Semikolon trennen. "
+                                 "Andere Funktionen nutzen: f(x-2) + 1 · 2f(x) · f(x) + g(x)."))
         self.ende()
 
     def _term_aendern(self, text: str) -> None:
+        kontext = self.d.termkontext()
+        bisher_gueltig = [a for a in self.d.funktionen
+                          if a is not self.f and isinstance(a.term, str) and _gueltig(a, kontext)]
+        kontext[self.f.id] = text  # mit dem neuen Term prüfen (Kreisbezüge über andere Funktionen)
         try:
-            term_einlesen(text)
+            term_einlesen(text, kontext, name=self.f.id)
+            for andere in bisher_gueltig:  # bleiben Funktionen gültig, die sich auf diese beziehen?
+                term_einlesen(andere.term, kontext, name=andere.id)
         except ValueError as fehler:
             self.term.setStyleSheet(FEHLER_STIL)
             self.term_fehler.setText(str(fehler))
@@ -371,10 +379,17 @@ class FunktionFormular(Formular):
     def _name_aendern(self, text: str) -> None:
         andere = {e.id for e in self.d.ebenen if not isinstance(e, str) and e is not self.f}
         gueltig = (re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", text) and text not in andere
-                   and text not in FESTE_EBENEN)
+                   and text not in FESTE_EBENEN and text not in RESERVIERTE_NAMEN)
         self.name.setStyleSheet("" if gueltig else FEHLER_STIL)
-        self.name.setToolTip("" if gueltig else "Buchstabe am Anfang, eindeutig, keine Leerzeichen")
+        self.name.setToolTip("" if gueltig else "Buchstabe am Anfang, eindeutig, keine Leerzeichen, "
+                                                "nicht x, e, pi, sin …")
         if gueltig:
+            alt = self.f.id
+            if alt and alt != text:  # Bezüge in anderen Termen mit umbenennen: f(x-2) → h(x-2)
+                muster = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(alt)}(?=\s*\()")
+                for andere in self.d.funktionen:
+                    if andere is not self.f and isinstance(andere.term, str):
+                        andere.term = muster.sub(text, andere.term)
             self.term_label.setText(f"{text}(x) =")
             self.kf_knopf.setText(f"K_{text}")
             self._setze(self.f, "id", text)
@@ -390,6 +405,14 @@ POSITIONEN = {"oben rechts": "oben rechts", "oben": "oben", "oben links": "oben 
               "rechts": "rechts"}
 
 
+def _gueltig(f: Funktion, kontext: dict) -> bool:
+    try:
+        term_einlesen(f.term, kontext, name=f.id)
+        return True
+    except ValueError:
+        return False
+
+
 def funktions_text(f: Funktion) -> str:
     return f"{f.id}(x) = {f.term}"
 
@@ -398,7 +421,7 @@ class FehlerZeile(QLabel):
     def __init__(self):
         super().__init__()
         self.setWordWrap(True)
-        self.setStyleSheet("color: #c0392b;")
+        self.setStyleSheet(fehler_textstil())
         self.hide()
 
     def zeigen(self, text: str | None) -> None:

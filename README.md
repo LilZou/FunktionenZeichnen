@@ -152,8 +152,13 @@ d.ebenen_uebersicht()       # Liste von oben nach unten (Grundlage für Drag & D
 Schriftart: `Diagramm(..., schrift="serif")` (Standard) oder `schrift="sans"` (ohne Serifen).
 
 Terme in Schulschreibweise: `0,5x^2 - 3`, `2sin(x)`, `e^(-x)`, `ln(x)`, `sqrt(x)`, `log(x; 2)`.
+Andere Funktionen des Diagramms lassen sich im Term verwenden: `f(x-2) + 1`, `2f(x)`, `f(x) + g(x)`.
+Ändert man f, ändert sich g mit; beim Umbenennen von f werden die Bezüge angepasst.
 Dezimalkomma (Punkt geht auch), mehrere Argumente mit Semikolon. Aus Sicherheitsgründen sind nur
 bekannte Funktionsnamen erlaubt – so kann eine weitergegebene Diagramm-Datei keinen Programmcode ausführen.
+
+Das Programmsymbol erzeugt `packaging/icon_erzeugen.py` (PNG für das Fenster, ICO für Windows,
+ICNS für macOS).
 
 ## Aufbau
 

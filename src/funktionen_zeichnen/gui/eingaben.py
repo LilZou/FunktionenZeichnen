@@ -21,7 +21,17 @@ from PySide6.QtWidgets import (
 
 from ..term import zahl_einlesen
 
-FEHLER_STIL = "border: 1px solid #c0392b; background: #fdecea;"
+# Nur ein roter Rahmen: Hintergrund und Schrift bleiben wie im System eingestellt,
+# damit der Text auch im dunklen Windows-Design lesbar bleibt.
+FEHLER_STIL = "border: 2px solid #e5534b; border-radius: 3px; padding: 1px;"
+
+
+def fehler_textstil() -> str:
+    """Rote Schrift für Fehlermeldungen – im dunklen Design heller, damit sie gut lesbar ist."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    dunkel = app is not None and app.palette().window().color().lightness() < 128
+    return "color: #ff8a80;" if dunkel else "color: #c0392b;"
 
 
 def zahl_anzeigen(wert: float, dezimalen: int = 4) -> str:

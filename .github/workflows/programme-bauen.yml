@@ -44,14 +44,17 @@ jobs:
           - os: windows-latest
             name: FunktionenZeichnen-windows
             modus: --onefile
+            symbol: packaging/symbol.ico
             ergebnis: dist/FunktionenZeichnen.exe
           - os: macos-latest
             name: FunktionenZeichnen-macos
             modus: --onedir
+            symbol: packaging/symbol.icns
             ergebnis: dist/FunktionenZeichnen-macos.zip
           - os: ubuntu-22.04  # ältere Basis → läuft auch auf älteren Linux-Systemen
             name: FunktionenZeichnen-linux
             modus: --onefile
+            symbol: packaging/symbol.ico  # unter Linux ohne Wirkung; dort setzt das Programm das Fenstersymbol
             ergebnis: dist/FunktionenZeichnen
     runs-on: ${{ matrix.os }}
     steps:
@@ -67,6 +70,8 @@ jobs:
         run: >
           pyinstaller --noconfirm --windowed ${{ matrix.modus }}
           --name FunktionenZeichnen
+          --icon ${{ matrix.symbol }}
+          --collect-data funktionen_zeichnen
           --exclude-module tkinter
           packaging/start.py
       - name: macOS-App packen
