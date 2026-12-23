@@ -49,3 +49,21 @@ def test_steigungsdreieck_beschriftet_in_pi():
     assert d.zahl_beschriftung(d.y, 1.0) == "1"
     svg = d.bild_bytes("svg")
     assert svg.count(b"dfrac{\\pi}{2}") >= 2       # an der Achse und als Δx am Dreieck
+
+
+def test_strecke_zwischen_punkten_folgt_den_punkten():
+    d = Diagramm()
+    f = d.funktion("x^2", id="f")
+    A = d.punkt(0, 1, name="A")
+    B = d.punkt(2, auf=f, name="B")
+    s = d.strecke(art1="an_punkt", bezug1=A, art2="an_punkt", bezug2=B, name=r"$\overline{AB}$",
+                  name_anzeigen=True, beschriftung_versatz=(1.0, -2.0), beschriftung_groesse_pt=14,
+                  beschriftung_hintergrund=True)
+    assert d.strecken_punkte(s) == ((0, 1), pytest.approx((2, 4)))
+    f.term = "x^3"
+    assert d.strecken_punkte(s)[1] == pytest.approx((2, 8))
+    text = toml_text(d)
+    assert f'bezug1 = "{A.id}"' in text and "beschriftung_versatz = [1, -2]" in text
+    neu = aus_dict(tomllib.loads(text))
+    assert neu.strecken[0].bezug2 is neu.element(B.id) and neu.strecken[0].beschriftung_versatz == (1.0, -2.0)
+    neu.bild_bytes("png", dpi=30)

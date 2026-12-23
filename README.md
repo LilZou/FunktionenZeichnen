@@ -178,6 +178,12 @@ In Python: `d.flaeche(f, -2, 2)`, `d.flaeche(f, -2, 1, unten=g, beschriftung="in
 Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), der in der Ebenenliste
 steht und auf Wunsch auch im Bild. Bei einer x-Achse in Vielfachen von π beschriftet das
 Steigungsdreieck Δx ebenfalls mit π (z. B. π/2).
+Gibt es mindestens zwei Punkte, verbindet „+ Element → Strecke“ die beiden zuletzt gesetzten
+(Endpunkt-Art „an einem Punkt“); die Strecke folgt den Punkten. Der Knopf A̅B̅ schreibt den Namen
+als `$\overline{AB}$`.
+
+Jede Beschriftung lässt sich unter **Erweitert** nachjustieren: verschieben (mm nach rechts/oben),
+Schriftgröße und ein optionaler weißer Hintergrund.
 Mit dem **Häkchen** in der Ebenenliste lässt sich jede Ebene ausblenden: Sie wird nicht gezeichnet
 (auch nicht beim Exportieren/Kopieren), bleibt aber erhalten – praktisch, um nur die verschobene
 Funktion g(x) = f(x-2) zu zeigen. In Python: `d.funktion("x^2", sichtbar=False)`.

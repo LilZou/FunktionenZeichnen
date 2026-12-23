@@ -48,6 +48,8 @@ def lesbar(text: str | None) -> str:
     """Formel-Beschriftung für die Liste vereinfachen: '$K_f$' → 'K_f', '$\\alpha$' → 'α'."""
     if not text:
         return ""
+    # \overline{AB} → A̅B̅ (Strich über jedem Zeichen)
+    text = re.sub(r"\\overline\{([^}]*)\}", lambda m: "".join(z + "\u0305" for z in m.group(1)), text)
     text = re.sub(r"\\([a-zA-Z]+)", lambda m: _GRIECHISCH.get(m.group(1), m.group(1)), text)
     return text.replace("$", "").replace("{", "").replace("}", "")
 
@@ -538,6 +540,12 @@ class Hauptfenster(QMainWindow):
         self._neues_element(self.d.kreiswinkel(self.d.kreise[-1], 60, beschriftung="$\\alpha$"))
 
     def strecke_hinzufuegen(self) -> None:
+        punkte = self.d.punkte
+        if len(punkte) >= 2:  # Verbindungsstrecke der beiden zuletzt gesetzten Punkte
+            p, q = punkte[-2], punkte[-1]
+            name = f"{p.name}{q.name}" if p.name and q.name else None
+            self._neues_element(self.d.strecke(art1="an_punkt", bezug1=p, art2="an_punkt", bezug2=q, name=name))
+            return
         if self.d.kreise:  # am Kreis: Radius zum Punkt bei 60°
             k = self.d.kreise[-1]
             s = self.d.strecke(art1="mitte", kreis1=k, art2="kreis", kreis2=k, winkel2=60)
@@ -733,7 +741,7 @@ def _haengt_ab(a, e) -> bool:
     if isinstance(a, Flaeche):
         return a.oben is e or a.unten is e
     if isinstance(a, Strecke):
-        return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2"))
+        return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2", "bezug1", "bezug2"))
     if isinstance(a, Funktion) and isinstance(e, Funktion) and a is not e and isinstance(a.term, str) and e.id:
         return re.search(bezug_muster(e.id), a.term) is not None
     return False

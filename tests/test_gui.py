@@ -452,3 +452,24 @@ def test_alles_zeigen_nach_hineinzoomen_kein_millimeterpapier(fenster):
     d = fenster.d
     assert d.x.schritt / d.x.subschritt in (2, 4, 5, 10)
     assert d.x.schritt / d.x.subschritt == pytest.approx(d.y.schritt / d.y.subschritt)
+
+
+def test_strecke_verbindet_zwei_punkte_mit_ueberstrich(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import StreckeFormular
+    from funktionen_zeichnen.gui.hauptfenster import _haengt_ab, lesbar
+
+    fenster.punkt_hinzufuegen()
+    fenster.punkt_hinzufuegen()
+    p, q = fenster.d.punkte
+    fenster.strecke_hinzufuegen()
+    s = fenster.d.strecken[0]
+    assert (s.art1, s.bezug1, s.art2, s.bezug2) == ("an_punkt", p, "an_punkt", q)
+    assert s.name == f"{p.name}{q.name}" and _haengt_ab(s, p)
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, StreckeFormular)
+    knopf = next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅")
+    knopf.click()
+    assert s.name == rf"$\overline{{{p.name}{q.name}}}$"
+    assert lesbar(s.name) == "".join(z + "\u0305" for z in p.name + q.name)
+    knopf.click()
+    assert s.name == f"{p.name}{q.name}"

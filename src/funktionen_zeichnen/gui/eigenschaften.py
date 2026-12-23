@@ -364,6 +364,7 @@ class FunktionFormular(Formular):
         self.auswahl(f, "rand_links", "Randpunkt links", rand, form=erweitert.form)
         self.auswahl(f, "rand_rechts", "Randpunkt rechts", rand, form=erweitert.form)
         self.schalter(f, "polstellen_linie", "Polstellen gestrichelt einzeichnen", form=erweitert.form)
+        beschriftung_feinjustage(self, f, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Terme: 0,5x^2 · 2sin(x) · e^(-x) · ln(x) · sqrt(x) · log(x; 2). "
                                  "Dezimalkomma, Argumente mit Semikolon trennen. "
@@ -513,6 +514,7 @@ class PunktFormular(Formular):
         self.farbe(p, "farbe", "Farbe", form=erweitert.form)
         self.zahl(p, "groesse_mm", "Größe", form=erweitert.form, minimum=0.5, maximum=6, schritt=0.2,
                   einheit="mm")
+        beschriftung_feinjustage(self, p, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Indizes mit Unterstrich: S_1, P_{12}."))
         self.ende()
@@ -581,6 +583,7 @@ class DreieckFormular(Formular):
         zeile.addWidget(knopf)
         zeile.addStretch()
         erweitert.form.addRow("Farbe", zeile)
+        beschriftung_feinjustage(self, dr, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.ende()
 
@@ -655,6 +658,7 @@ class WinkelFormular(Formular):
         self.farbe(w, "farbe", "Farbe", form=erweitert.form)
         self.zahl(w, "staerke_pt", "Linienstärke", form=erweitert.form, minimum=0.2, maximum=4,
                   schritt=0.1, einheit="pt")
+        beschriftung_feinjustage(self, w, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.ende()
 
@@ -709,16 +713,57 @@ def platz_fuer_kreis(d: Diagramm, k: Kreis) -> None:
     d.x.start = math.floor(links / raster) * raster
 
 
-def name_zeile(formular: Formular, element, platzhalter: str) -> None:
+def beschriftung_feinjustage(formular: Formular, element, form) -> None:
+    """Unter „Erweitert“: Beschriftung verschieben, Schriftgröße, Hintergrund."""
+    zeile = QHBoxLayout()
+    felder = []
+    for i, zeichen in ((0, "→"), (1, "↑")):
+        feld = Zahl(element.beschriftung_versatz[i], minimum=-100, maximum=100, schritt=0.5, dezimalen=1,
+                    einheit="mm")
+        feld.setToolTip("Beschriftung nach rechts (→) bzw. oben (↑) verschieben; negativ: nach links/unten")
+        zeile.addWidget(QLabel(zeichen))
+        zeile.addWidget(feld)
+        felder.append(feld)
+
+    def versatz(_=None):
+        formular._setze(element, "beschriftung_versatz", (felder[0].value(), felder[1].value()))
+
+    for feld in felder:
+        feld.valueChanged.connect(versatz)
+    form.addRow("Beschriftung", zeile)
+    groesse = Zahl(element.beschriftung_groesse_pt or 0, minimum=0, maximum=40, schritt=1, dezimalen=1, einheit="pt")
+    groesse.setSpecialValueText("wie die Zahlen")
+    groesse.valueChanged.connect(lambda w: formular._setze(element, "beschriftung_groesse_pt", w or None))
+    form.addRow("Schriftgröße", groesse)
+    hintergrund = formular.schalter(element, "beschriftung_hintergrund", "weißer Hintergrund", form=form)
+    hintergrund.setToolTip("Weißes Kästchen hinter der Beschriftung – gut lesbar über Gitter und Flächen")
+
+
+def name_zeile(formular: Formular, element, platzhalter: str, strecke: bool = False) -> None:
     """Name (für die Ebenenliste) und Schalter „im Bild zeigen“ in einer Zeile."""
     zeile = QHBoxLayout()
     name = QLineEdit(element.name or "")
     name.setPlaceholderText(platzhalter)
     name.textEdited.connect(lambda t: formular._setze(element, "name", t.strip() or None))
-    zeigen = QCheckBox("im Bild zeigen")
+    zeigen = QCheckBox("zeigen")
+    zeigen.setToolTip("Namen auch im Bild zeigen (sonst nur in der Ebenenliste)")
     zeigen.setChecked(element.name_anzeigen)
     zeigen.toggled.connect(lambda an: formular._setze(element, "name_anzeigen", an))
     zeile.addWidget(name, 1)
+    if strecke:  # AB → $\overline{AB}$ (Strecke mit Strich darüber)
+        strich = QPushButton("A̅B̅")
+        strich.setFixedWidth(40)
+        strich.setToolTip("Namen als Strecke schreiben: Strich darüber")
+
+        def ueberstrich():
+            roh = name.text().strip()
+            m = re.fullmatch(r"\$\\overline\{(.*)\}\$", roh)
+            neu = m.group(1) if m else (f"$\\overline{{{roh.strip('$')}}}$" if roh else "")
+            name.setText(neu)
+            formular._setze(element, "name", neu or None)
+
+        strich.clicked.connect(ueberstrich)
+        zeile.addWidget(strich)
     zeile.addWidget(zeigen)
     formular.form.addRow("Name", zeile)
 
@@ -770,6 +815,7 @@ class KreisFormular(Formular):
         self.zahl(k, "abstand_mm", "Abstand zur y-Achse", form=erweitert.form, minimum=0, maximum=60,
                   schritt=1, einheit="mm")
         self.schalter(k, "fuellen", "Kreisfläche leicht einfärben", form=erweitert.form)
+        beschriftung_feinjustage(self, k, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Der Kreis bleibt auf dem Papier rund, auch wenn x- und y-Achse "
                                  "verschieden eingeteilt sind."))
@@ -792,7 +838,7 @@ class KreisFormular(Formular):
         self._setze(self.k, "mittelpunkt", tuple(mitte))
 
 
-ENDPUNKT_ARTEN = {"frei": "frei (x und y)", "kreis": "auf einem Kreis", "mitte": "Kreismittelpunkt",
+ENDPUNKT_ARTEN = {"an_punkt": "an einem Punkt (P, Q …)", "frei": "frei (x und y)", "kreis": "auf einem Kreis", "mitte": "Kreismittelpunkt",
                   "funktion": "auf einer Funktion", "lot": "Lot auf die x-Achse"}
 
 
@@ -800,7 +846,7 @@ class StreckeFormular(Formular):
     def __init__(self, d: Diagramm, s: Strecke):
         super().__init__("Strecke")
         self.d, self.s = d, s
-        name_zeile(self, s, "z. B. s, s_1 oder AB")
+        name_zeile(self, s, "z. B. s, s_1 oder AB", strecke=True)
         self.fehler = FehlerZeile()
         self.zeilen: dict[int, dict[str, QWidget]] = {}
         for i in (1, 2):
@@ -809,6 +855,9 @@ class StreckeFormular(Formular):
         self.farbe(s, "farbe", "Farbe")
         self.zahl(s, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
         self.auswahl(s, "linienstil", "Linienart", LINIENARTEN)
+        erweitert = Aufklapper()
+        beschriftung_feinjustage(self, s, erweitert.form)
+        self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Beispiel Einheitskreis: Endpunkt 1 auf dem Kreis bei 60°, "
                                  "Endpunkt 2 als Lot auf die x-Achse ergibt die Sinus-Strecke."))
         self.ende()
@@ -817,7 +866,8 @@ class StreckeFormular(Formular):
         s, d = self.s, self.d
         art = QComboBox()
         moeglich = [a for a in ENDPUNKT_ARTEN
-                    if (a not in ("kreis", "mitte") or d.kreise) and (a != "funktion" or d.funktionen)]
+                    if (a not in ("kreis", "mitte") or d.kreise) and (a != "funktion" or d.funktionen)
+                    and (a != "an_punkt" or d.punkte)]
         if getattr(s, f"art{i}") not in moeglich:
             moeglich.append(getattr(s, f"art{i}"))
         for a in moeglich:
@@ -857,6 +907,15 @@ class StreckeFormular(Formular):
             lambda _, i_=i, c=funktion: self._pruefen_und_setzen(f"funktion{i_}", c.currentData()))
         felder["funktion"] = funktion
         self.form.addRow("Funktion", funktion)
+        bezug = QComboBox()
+        for p in d.punkte:
+            bezug.addItem(f"Punkt {p.name or p.id}", p)
+            if p is getattr(s, f"bezug{i}"):
+                bezug.setCurrentIndex(bezug.count() - 1)
+        bezug.currentIndexChanged.connect(
+            lambda _, i_=i, c=bezug: self._pruefen_und_setzen(f"bezug{i_}", c.currentData()))
+        felder["bezug"] = bezug
+        self.form.addRow("Punkt", bezug)
         felder["x"] = ZahlFeld(getattr(s, f"x{i}"))
         felder["x"].wert_geaendert.connect(lambda w, i_=i: w is not None and self._pruefen_und_setzen(f"x{i_}", w))
         self.form.addRow("bei x =", felder["x"])
@@ -866,13 +925,13 @@ class StreckeFormular(Formular):
     def _sichtbar(self, i: int) -> None:
         art = getattr(self.s, f"art{i}")
         noetig = {"frei": {"punkt"}, "kreis": {"kreis", "winkel"}, "mitte": {"kreis"},
-                  "funktion": {"funktion", "x"}, "lot": set()}[art]
+                  "funktion": {"funktion", "x"}, "lot": set(), "an_punkt": {"bezug"}}[art]
         for name, feld in self.zeilen[i].items():
             self.form.setRowVisible(feld, name in noetig)
 
     def _art(self, i: int, art: str) -> None:
         s = self.s
-        alt = {n: getattr(s, n) for n in (f"art{i}", f"punkt{i}", f"kreis{i}", f"funktion{i}")}
+        alt = {n: getattr(s, n) for n in (f"art{i}", f"punkt{i}", f"kreis{i}", f"funktion{i}", f"bezug{i}")}
         if art == "frei" and getattr(s, f"punkt{i}") is None:
             try:  # bisherige Lage als Startwert
                 x, y = self.d._endpunkt(s, i)
@@ -883,6 +942,8 @@ class StreckeFormular(Formular):
             setattr(s, f"kreis{i}", self.d.kreise[0])
         if art == "funktion" and getattr(s, f"funktion{i}") is None and self.d.funktionen:
             setattr(s, f"funktion{i}", self.d.funktionen[0])
+        if art == "an_punkt" and getattr(s, f"bezug{i}") is None and self.d.punkte:
+            setattr(s, f"bezug{i}", self.d.punkte[0])
         setattr(s, f"art{i}", art)
         try:
             self.d.strecken_punkte(s)
@@ -997,6 +1058,7 @@ class FlaecheFormular(Formular):
         deckkraft = Zahl(fl.deckkraft * 100, minimum=5, maximum=100, schritt=5, dezimalen=0, einheit="%")
         deckkraft.valueChanged.connect(lambda w: self._setze(fl, "deckkraft", w / 100))
         erweitert.form.addRow("Deckkraft", deckkraft)
+        beschriftung_feinjustage(self, fl, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))
         self.ende()

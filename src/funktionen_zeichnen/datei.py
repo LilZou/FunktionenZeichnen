@@ -54,7 +54,8 @@ _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdre
              "winkel": Winkel, "strecke": Strecke, "flaeche": Flaeche}
 _VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
-_PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt"}
+_PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "beschriftung_versatz"}
+_VERWEIS_PUNKT = {"bezug1", "bezug2"}
 # Zahlen, die in der Datei auch als Text stehen dürfen, z. B. "3pi/2" (beim Speichern so geschrieben)
 _ZAHL_FELDER = {
     Achse: {"start", "ende", "schritt", "beschriftung_schritt", "subschritt", "skala_von", "skala_bis"},
@@ -94,7 +95,7 @@ def _als_dict(objekt) -> dict:
             wert = ""  # TOML kennt kein „nichts“: bewusst leere Beschriftung als leeren Text speichern
         if feld.name not in immer and feld.name != "id" and wert == _standard(feld):
             continue
-        if isinstance(wert, (Funktion, Kreis)):
+        if isinstance(wert, (Funktion, Kreis, Punkt)):
             wert = wert.id
         elif isinstance(wert, tuple) and wert and isinstance(wert[0], Funktion):
             wert = [f.id for f in wert]
@@ -264,6 +265,15 @@ def aus_dict(daten: dict) -> Diagramm:
             raise DateiFehler(f"{wo}: {id_!r} ist keine Funktion")
         return f
 
+    def punkt_zu(id_, wo):
+        try:
+            p = d.element(id_)
+        except KeyError:
+            raise DateiFehler(f"{wo}: Es gibt keinen Punkt mit der id {id_!r}") from None
+        if not isinstance(p, Punkt):
+            raise DateiFehler(f"{wo}: {id_!r} ist kein Punkt")
+        return p
+
     def kreis_zu(id_, wo):
         try:
             k = d.element(id_)
@@ -282,6 +292,8 @@ def aus_dict(daten: dict) -> Diagramm:
                     eintrag[schluessel] = funktion_zu(eintrag[schluessel], wo)
                 elif schluessel in _VERWEIS_KREIS:
                     eintrag[schluessel] = kreis_zu(eintrag[schluessel], wo)
+                elif schluessel in _VERWEIS_PUNKT:
+                    eintrag[schluessel] = punkt_zu(eintrag[schluessel], wo)
             if name == "winkel" and "geraden" in eintrag:
                 eintrag["geraden"] = tuple(funktion_zu(g, wo) for g in eintrag["geraden"])
             element = _baue(_ELEMENTE[name], eintrag, wo)

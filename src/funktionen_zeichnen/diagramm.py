@@ -92,6 +92,9 @@ class Funktion:
     rand_rechts: Literal["voll", "offen"] | None = None
     polstellen_linie: bool = False  # senkrechte Asymptoten dünn gestrichelt einzeichnen
     punkte: int = 2000
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
@@ -110,6 +113,9 @@ class Kreis:
     fuellen: bool = False
     name: str | None = None  # z. B. k oder s_1 – erscheint in der Ebenenliste
     name_anzeigen: bool = False  # Namen auch im Bild zeigen
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None
 
@@ -136,6 +142,9 @@ class Punkt:
     stil: Literal["voll", "offen", "kreuz"] = "voll"
     farbe: str = "black"
     groesse_mm: float = 1.6
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
@@ -151,6 +160,9 @@ class Steigungsdreieck:
     farbe: str | None = None  # None = Farbe der Funktion
     staerke_pt: float = 1.0
     rechter_winkel: bool = True
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
@@ -174,11 +186,14 @@ class Winkel:
     staerke_pt: float = 0.8
     fuellen: bool = True  # Winkelfeld leicht einfärben
     gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None  # eindeutiger Kurzname, z. B. "g"; wird sonst automatisch vergeben
 
 
-Endpunkt = Literal["frei", "kreis", "mitte", "funktion", "lot"]
+Endpunkt = Literal["frei", "kreis", "mitte", "funktion", "lot", "an_punkt"]
 
 
 @dataclass
@@ -192,17 +207,22 @@ class Strecke:
     winkel1: float = 0.0
     funktion1: Funktion | None = None
     x1: float = 0.0
+    bezug1: Punkt | None = None  # Art "an_punkt": Endpunkt ist dieser Punkt
     art2: Endpunkt = "frei"
     punkt2: tuple[float, float] | None = None
     kreis2: Kreis | None = None
     winkel2: float = 0.0
     funktion2: Funktion | None = None
     x2: float = 0.0
+    bezug2: Punkt | None = None
     farbe: str = "black"
     staerke_pt: float = 1.0
     linienstil: str = "-"
     name: str | None = None  # z. B. k oder s_1 – erscheint in der Ebenenliste
     name_anzeigen: bool = False  # Namen auch im Bild zeigen
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
     id: str | None = None
 
@@ -219,6 +239,9 @@ class Flaeche:
     schraffur: bool = False  # zusätzlich schraffieren (gut für Schwarz-Weiß-Druck)
     # Beschriftung: "" keine, "inhalt" A = 4,5, "integral" ∫ f(x) dx mit Grenzen, sonst eigener Text
     beschriftung: str = ""
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
+    beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
+    beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True
     id: str | None = None
 
@@ -671,6 +694,11 @@ class Diagramm:
                 raise ValueError(f"Endpunkt {i}: Funktion fehlt")
             x = getattr(s, f"x{i}")
             return x, float(self.werte(f)(np.array([x]))[0])
+        if art == "an_punkt":
+            p = getattr(s, f"bezug{i}")
+            if p is None:
+                raise ValueError(f"Endpunkt {i}: Punkt fehlt")
+            return self.punkt_lage(p)
         if art == "lot":
             if tiefe:
                 raise ValueError("Nicht beide Endpunkte können ein Lot sein")
@@ -921,8 +949,10 @@ class Diagramm:
                 abstand_pt = 2.2 * 72 / 25.4
                 ha = "right" if nx < -0.35 else "left" if nx > 0.35 else "center"
                 va = "bottom" if ny > 0.35 else "center"
-                ax.annotate(f.beschriftung, (xb, yb), xytext=(nx * abstand_pt, ny * abstand_pt),
-                            textcoords="offset points", color=farbe, ha=ha, va=va, zorder=z + 3)
+                vx, vy = (v * 72 / 25.4 for v in f.beschriftung_versatz)
+                ax.annotate(f.beschriftung, (xb, yb), xytext=(nx * abstand_pt + vx, ny * abstand_pt + vy),
+                            textcoords="offset points", color=farbe, ha=ha, va=va, zorder=z + 3,
+                            **self._textstil(f))
 
     # ------------------------------------------------------------------ Zusätze
 
@@ -946,7 +976,7 @@ class Diagramm:
         if k.name and k.name_anzeigen:  # Name außen oben rechts am Kreis (bei 45°)
             px, py = self.kreis_punkt(k, 45)
             if self._im_bereich(px, py):
-                self._text_neben(ax, px, py, _name_formel(k.name), "oben rechts", k.farbe, z + 2, 1.0)
+                self._text_neben(ax, px, py, _name_formel(k.name), "oben rechts", k.farbe, z + 2, 1.0, element=k)
 
     def _strecke(self, ax, s: Strecke, z: float) -> None:
         (x1, y1), (x2, y2) = self.strecken_punkte(s)
@@ -960,10 +990,11 @@ class Diagramm:
                 nx, ny = -dy / laenge, dx / laenge
                 if ny < 0 or (ny == 0 and nx > 0):
                     nx, ny = -nx, -ny  # Seite oberhalb bzw. links der Strecke
-                ax.text(mx + self._mm_x(2.2 * nx), my + self._mm_y(2.2 * ny), _name_formel(s.name),
+                tx, ty = self._verschoben(s, mx + self._mm_x(2.2 * nx), my + self._mm_y(2.2 * ny))
+                ax.text(tx, ty, _name_formel(s.name),
                         ha="right" if nx < -0.35 else "left" if nx > 0.35 else "center",
                         va="bottom" if ny > 0.35 else "top" if ny < -0.35 else "center",
-                        color=s.farbe, zorder=z + 1, clip_on=False)
+                        color=s.farbe, zorder=z + 1, clip_on=False, **self._textstil(s))
 
     def _flaeche(self, ax, fl: Flaeche, z: float) -> None:
         if fl.oben is None:
@@ -990,8 +1021,9 @@ class Diagramm:
                 sx = float(np.sum(xs * gewicht) / gewicht.sum())
                 sy = float(np.sum((y1 + y2) / 2 * gewicht) / gewicht.sum())
                 # Fläche liegt ganz hinten, ihre Beschriftung aber vor allem anderen
+                sx, sy = self._verschoben(fl, sx, sy)
                 ax.text(sx, sy, text, ha="center", va="center", color="black", zorder=10_000, clip_on=False,
-                        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.75))
+                        **self._textstil(fl))
 
     def flaechen_beschriftung(self, fl: Flaeche) -> str:
         if not fl.beschriftung:
@@ -1033,7 +1065,8 @@ class Diagramm:
                     return zahl_text(v).replace("\u2212", "-").replace(",", "{,}")
                 formel += rf"\,({zahl(x)}\,|\,{zahl(y)})"
             text = f"${formel}$"
-            self._text_neben(ax, x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2)
+            self._text_neben(ax, x, y, text, p.position, p.farbe, z + 1, abstand_mm=1.2 + p.groesse_mm / 2,
+                             element=p)
 
     def _im_bereich(self, x: float, y: float, rand_mm: float = 1.0) -> bool:
         """Liegt der Punkt im Zeichenbereich? Zusätze außerhalb werden nicht gezeichnet –
@@ -1042,12 +1075,30 @@ class Diagramm:
                 and self.x.start - self._mm_x(rand_mm) <= x <= self.x.ende + self._mm_x(rand_mm)
                 and self.y.start - self._mm_y(rand_mm) <= y <= self.y.ende + self._mm_y(rand_mm))
 
-    def _text_neben(self, ax, x, y, text, position, farbe, z, abstand_mm=1.5, **extra) -> None:
+    def _text_neben(self, ax, x, y, text, position, farbe, z, abstand_mm=1.5, element=None, **extra) -> None:
         dx, dy = _RICHTUNG[position]
         ha = {-1: "right", 0: "center", 1: "left"}[dx]
         va = {-1: "top", 0: "center", 1: "bottom"}[dy]
-        ax.text(x + self._mm_x(dx * abstand_mm), y + self._mm_y(dy * abstand_mm), text,
-                ha=ha, va=va, color=farbe, zorder=z, clip_on=False, **extra)
+        x, y = x + self._mm_x(dx * abstand_mm), y + self._mm_y(dy * abstand_mm)
+        if element is not None:
+            x, y = self._verschoben(element, x, y)
+            extra = {**self._textstil(element), **extra}
+        ax.text(x, y, text, ha=ha, va=va, color=farbe, zorder=z, clip_on=False, **extra)
+
+    def _verschoben(self, e, x: float, y: float) -> tuple[float, float]:
+        """Beschriftung um den eingestellten Versatz (mm auf dem Papier) verschieben."""
+        dx, dy = getattr(e, "beschriftung_versatz", (0.0, 0.0)) or (0.0, 0.0)
+        return x + self._mm_x(dx), y + self._mm_y(dy)
+
+    @staticmethod
+    def _textstil(e) -> dict:
+        """Schriftgröße und Hintergrund der Beschriftung eines Elements."""
+        stil = {}
+        if getattr(e, "beschriftung_groesse_pt", None):
+            stil["fontsize"] = e.beschriftung_groesse_pt
+        if getattr(e, "beschriftung_hintergrund", False):
+            stil["bbox"] = dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85)
+        return stil
 
     def _dreieck(self, ax, d: Steigungsdreieck, z: float) -> None:
         werte = self.werte(d.funktion)
@@ -1074,10 +1125,12 @@ class Diagramm:
         innen_rechts = (x1 > x2) if d.form == "unten" else (x2 > x1)
         if d.beschriftung_dx:
             text = self.zahl_beschriftung(self.x, dx_wert) if d.beschriftung_dx == "auto" else d.beschriftung_dx
-            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2)
+            self._text_neben(ax, (x1 + x2) / 2, waag_y, text, "unten" if innen_oben else "oben", farbe, z + 5, 1.2,
+                             element=d)
         if d.beschriftung_dy:
             text = self.zahl_beschriftung(self.y, dy_wert) if d.beschriftung_dy == "auto" else d.beschriftung_dy
-            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, z + 5, 1.2)
+            self._text_neben(ax, senk_x, (y1 + y2) / 2, text, "links" if innen_rechts else "rechts", farbe, z + 5,
+                             1.2, element=d)
 
     def _winkel(self, ax, w: Winkel, z: float) -> None:
         # Auf dem Papier (in mm) rechnen, damit der Winkel so aussieht, wie er gezeichnet ist
@@ -1110,9 +1163,10 @@ class Diagramm:
             text = (text + " = " if text else "") + zahl_text(round(grad, 1)) + "°"
         if text:
             ra = r + 1.5 if w.gradzahl else 0.62 * r
-            ax.text(sx + self._mm_x(ra * math.cos(mitte)), sy + self._mm_y(ra * math.sin(mitte)), text,
+            tx, ty = self._verschoben(w, sx + self._mm_x(ra * math.cos(mitte)), sy + self._mm_y(ra * math.sin(mitte)))
+            ax.text(tx, ty, text,
                     ha="center" if not w.gradzahl else ("left" if math.cos(mitte) >= 0 else "right"),
-                    va="center", color=w.farbe, zorder=z + 3, clip_on=False)
+                    va="center", color=w.farbe, zorder=z + 3, clip_on=False, **self._textstil(w))
 
     # ------------------------------------------------------------------ Speichern
 
