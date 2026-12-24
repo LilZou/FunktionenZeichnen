@@ -35,6 +35,7 @@ class Stellen:
     y: list[float]                    # y-Werte an Extrem- und Wendestellen
     y0: float | None = None           # y-Achsenabschnitt
     pol: bool = False                 # hat Sprünge ins Unendliche (Polstellen)
+    polstellen: tuple[float, ...] = ()  # wo ungefähr
 
 
 @dataclass
@@ -49,13 +50,13 @@ class Vorschlag:
 
 # ---------------------------------------------------------------------------- interessante Stellen
 
-def _vorzeichenwechsel(werte: np.ndarray) -> list[tuple[int, int]]:
+def _vorzeichenwechsel(werte: np.ndarray, rauschen: float = 0.0) -> list[tuple[int, int]]:
     """Paare (i, j) benachbarter Rasterpunkte mit Wert ≠ 0, zwischen denen das Vorzeichen wechselt.
 
     Werte, die genau 0 sind, werden übersprungen: So zählt x³ bei 0 als Nullstelle, x² aber nicht
     (dort gibt es keinen Vorzeichenwechsel), und e^x, das irgendwann auf 0 „abrundet“, auch nicht.
     """
-    vz = np.sign(werte)
+    vz = np.where(np.abs(werte) <= rauschen, 0.0, np.sign(werte))  # Rechenrauschen um 0 zählt als 0
     i = np.nonzero(np.isfinite(werte) & (vz != 0))[0]
     if i.size < 2:
         return []
@@ -70,6 +71,8 @@ def _ableitungen(term, kontext, name):
         return None, None
     try:
         ausdruck = term_einlesen(term, kontext, name)
+        if ausdruck.is_rational_function(X):
+            ausdruck = sp.cancel(ausdruck)  # (x²−4)/(x−2) → x+2: sonst Rauschen in f″ statt glatt 0
         d1 = sp.diff(ausdruck, X)
         d2 = sp.diff(d1, X)
         if any(a.has(k) for a in (d1, d2) for k in (sp.Derivative, sp.DiracDelta, sp.Subs)):
@@ -101,6 +104,7 @@ def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
 
     skala = np.nanmedian(np.abs(ys)) if np.isfinite(ys).any() else 1.0
     pol = False
+    polstellen: list[float] = []
     x_stellen: list[float] = []
     y_stellen: list[float] = []
 
@@ -109,16 +113,20 @@ def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
                 and abs(ys[i] - ys[j]) < 1e-2 * (abs(ys[i]) + abs(ys[j])) + 1e-3 * (skala + 1))
 
     for werte, art in ((ys, "null"), (ys1, "extrem"), (ys2, "wende")):
-        for i, j in _vorzeichenwechsel(werte):
+        endlich = werte[np.isfinite(werte)]
+        rauschen = 1e-9 * float(np.median(np.abs(endlich))) if art != "null" and endlich.size else 0.0
+        for i, j in _vorzeichenwechsel(werte, rauschen):
             x = (xs[i] + xs[j]) / 2
             x_stellen.append(x)
             if art == "null":
                 if not stetig(i, j) and np.isfinite(ys[i]) and np.isfinite(ys[j]):
                     pol = True  # Vorzeichenwechsel mit Sprung, z. B. 1/x bei 0
+                    polstellen.append(x)
                 continue
             y = float(f(np.array([x]))[0])
             if not math.isfinite(y) or abs(y) > 1e4 * (skala + 1):
                 pol = True      # „Extremstelle“ mitten in einer Polstelle, z. B. 1/x² bei 0
+                polstellen.append(x)
             elif stetig(i, j):
                 y_stellen.append((x, y))
     # Ränder der Definitionsmenge (z. B. ln(x) bei 0, sqrt(x-2) bei 2) – aber nicht dort, wo die
@@ -142,7 +150,7 @@ def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
         zusammen = [x for x in zusammen if abs(x) <= radius]
         y_stellen = [(x, y) for x, y in y_stellen if abs(x) <= radius]
     return Stellen(zusammen, [y for _, y in y_stellen if math.isfinite(y)],
-                   y0 if math.isfinite(y0) else None, pol)
+                   y0 if math.isfinite(y0) else None, pol, tuple(polstellen))
 
 
 def interessante_stellen(d, f) -> Stellen:
@@ -211,9 +219,11 @@ def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
         if f.bis is not None:
             ys = np.where(xs <= f.bis, ys, np.nan)
         ys = ys[np.isfinite(ys)]
-        if ys.size:
-            stichprobe_y += [float(np.percentile(ys, 3)), float(np.percentile(ys, 97))]
         st = interessante_stellen(d, f)
+        if ys.size:
+            # an Polstellen gehen die Äste ins Unendliche: dort die äußersten 10 % weglassen
+            p = 10 if st.pol else 3
+            stichprobe_y += [float(np.percentile(ys, p)), float(np.percentile(ys, 100 - p))]
         stellen_y += st.y
         mit_pol |= st.pol
     unten, oben = min(stellen_y), max(stellen_y)
@@ -228,6 +238,14 @@ def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
             unten, oben = unten - 1, oben + 1
         rand = 0.08 * (oben - unten)
         unten, oben = unten - (rand if unten < 0 else 0.5 * rand), oben + (rand if oben > 0 else 0.5 * rand)
+    if mit_pol:
+        # Äste an Polstellen brauchen Platz: wie im Schulbuch möglichst gleiche Einheiten auf beiden
+        # Achsen (1/x auf −5 … 5 × −5 … 5), aber höchstens viermal so hoch wie berechnet
+        spanne = oben - unten
+        ziel = min(bis - von, 4 * spanne)
+        if ziel > spanne:
+            mitte = (oben + unten) / 2
+            unten, oben = mitte - ziel / 2, mitte + ziel / 2
     return unten, oben
 
 
@@ -320,6 +338,8 @@ def gut_sichtbar(d, f) -> bool:
     stellen = interessante_stellen(d, f).x
     if not stellen:
         return True
+    if any(d.x.start <= x <= d.x.ende for x in interessante_stellen(d, f).polstellen):
+        return True  # Polstelle im Bild: der Graph ist mit seinen Ästen zu sehen (z. B. 1/x)
     werte = d.werte(f)
     for x in stellen:
         if d.x.start <= x <= d.x.ende:

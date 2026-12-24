@@ -507,3 +507,26 @@ def test_dreieck_ausserhalb_hinweis(fenster):
     dr.x2 = 5.5
     formular.geaendert.emit()
     assert not formular.ausserhalb.isHidden()
+
+
+def test_desktop_eintrag(tmp_path):
+    from funktionen_zeichnen.gui.hauptfenster import desktop_eintrag_anlegen
+    datei = desktop_eintrag_anlegen(tmp_path)
+    text = datei.read_text(encoding="utf-8")
+    assert datei.name == "funktionen-zeichnen.desktop" and "Icon=funktionen-zeichnen" in text
+    assert (tmp_path / "icons/hicolor/256x256/apps/funktionen-zeichnen.png").exists()
+
+
+def test_autofokus_gebrochenrational_kein_fehlalarm():
+    from funktionen_zeichnen import Diagramm, autofokus
+    for term in ("1/x", "10/(x-1)", "(x+1)/(x^2-4)"):
+        d = Diagramm()
+        f = d.funktion(term)
+        assert autofokus.gut_sichtbar(d, f), term
+        v = autofokus.vorschlag(d)
+        autofokus.anwenden(d, v)
+        assert autofokus.gut_sichtbar(d, f) and autofokus.vorschlag(d) == v, term
+    d = Diagramm()
+    d.funktion("1/x")
+    v = autofokus.vorschlag(d)
+    assert (v.y_start, v.y_ende) == (-5, 5)  # gleiche Einheiten wie im Schulbuch

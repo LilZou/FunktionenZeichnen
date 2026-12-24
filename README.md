@@ -205,3 +205,10 @@ ICNS für macOS).
 - `src/funktionen_zeichnen/gui/` – Oberfläche: `hauptfenster.py`, `eigenschaften.py`, `vorschau.py`, `eingaben.py`
 - `beispiele/` – Beispielskripte (Mathe, Physik, abschnittsweise Funktion, Geraden/Winkel, Polstellen, Einheitskreis)
 - `tests/` – automatische Tests
+
+## Linux: Startmenü-Eintrag
+
+`funktionen-zeichnen --desktop-eintrag` (bzw. `python -m funktionen_zeichnen.gui.hauptfenster --desktop-eintrag`,
+bei der gebauten Datei `./funktionen-zeichnen --desktop-eintrag`) legt einen Eintrag im Startmenü mit
+Programmsymbol an. Danach verschwindet auch die harmlose Startmeldung
+„Could not register app ID … App info not found“.

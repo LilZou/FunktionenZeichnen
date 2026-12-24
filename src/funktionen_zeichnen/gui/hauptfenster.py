@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -347,6 +348,11 @@ class Hauptfenster(QMainWindow):
         offen = [f for f in schlecht if (f.id, f.term) not in self._verworfen]
         if not offen:
             self.vorschau.hinweis(None)
+            return
+        v = autofokus.vorschlag(self.d, offen)
+        if v is not None and (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt) == (
+                self.d.x.start, self.d.x.ende, self.d.x.schritt, self.d.y.start, self.d.y.ende, self.d.y.schritt):
+            self.vorschau.hinweis(None)  # besser geht es nicht: nicht zu etwas raten, das nichts ändert
             return
         namen = ", ".join(f.id for f in offen)
         text = (f"{namen} liegt außerhalb des Bereichs oder ist kaum zu sehen."
@@ -747,8 +753,42 @@ def _haengt_ab(a, e) -> bool:
     return False
 
 
+def desktop_eintrag_anlegen(basis: Path | None = None) -> Path:
+    """Linux: Startmenü-Eintrag (.desktop-Datei) und Symbol für den aktuellen Benutzer anlegen.
+
+    Ohne diese Datei meldet Qt unter KDE/GNOME beim Start „Could not register app ID … App info not
+    found for 'funktionen-zeichnen'“ (harmlos). Mit ihr erscheint das Programm außerdem im Startmenü.
+    """
+    import shutil
+    basis = basis or Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    if getattr(sys, "frozen", False):  # mit PyInstaller gebaut: die Programmdatei selbst
+        befehl = f'"{sys.executable}"'
+    else:
+        befehl = f'"{sys.executable}" -m funktionen_zeichnen.gui.hauptfenster'
+    symbol_ziel = basis / "icons" / "hicolor" / "256x256" / "apps" / "funktionen-zeichnen.png"
+    symbol_ziel.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).with_name("symbol.png"), symbol_ziel)
+    datei = basis / "applications" / "funktionen-zeichnen.desktop"
+    datei.parent.mkdir(parents=True, exist_ok=True)
+    datei.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={PROGRAMM}\n"
+        "Comment=Funktionsgraphen für Arbeitsblätter zeichnen\n"
+        f"Exec={befehl} %f\n"
+        "Icon=funktionen-zeichnen\n"
+        "Terminal=false\n"
+        "Categories=Education;Math;Science;\n"
+        "StartupWMClass=funktionen-zeichnen\n",
+        encoding="utf-8")
+    return datei
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    if "--desktop-eintrag" in argv[1:]:
+        print(f"Angelegt: {desktop_eintrag_anlegen()}")
+        return 0
     QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
     if sys.platform == "win32":  # eigene Gruppe in der Taskleiste, damit Windows unser Symbol zeigt
         try:
