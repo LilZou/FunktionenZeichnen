@@ -238,13 +238,64 @@ class Flaeche:
     deckkraft: float = 0.25
     schraffur: bool = False  # zusätzlich schraffieren (gut für Schwarz-Weiß-Druck)
     schraffur_umgekehrt: bool = False  # Schraffur \\\ statt ///
-    # Beschriftung: "" keine, "inhalt" A = 4,5, "integral" ∫ f(x) dx mit Grenzen, sonst eigener Text
+    # True: Flächeninhalt (Teile unter der x-Achse bzw. unter der anderen Kurve zählen positiv, im Integral
+    # steht dann |…|); False: Wert des Integrals – kann negativ oder 0 sein, wenn sich Teile aufheben
+    betrag: bool = True
+    # Beschriftung: "" keine, "inhalt" A ≈ 4,5, "integral" ∫ f(x) dx mit Grenzen, "integral_wert" ∫ … = 4,5,
+    # sonst eigener Text
     beschriftung: str = ""
     beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
     beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
     beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True
     id: str | None = None
+
+
+@dataclass
+class Text:
+    """Freier Text, z. B. zur Beschriftung von Bewegungsabschnitten in einem s-t-Diagramm.
+
+    lage: "koordinaten" (x, y im Koordinatensystem), "papier" (x mm von links, y mm von oben im
+    Zeichenbereich – bleibt beim Verschieben stehen) oder "funktion" (über der Kurve von `funktion`
+    bei x; mit `entlang` parallel zur Kurve gedreht). Formeln mit $…$ sind möglich.
+    """
+    text: str = "Text"
+    lage: Literal["koordinaten", "papier", "funktion"] = "koordinaten"
+    x: float = 0.0
+    y: float = 0.0
+    funktion: Funktion | None = None
+    entlang: bool = False  # bei lage "funktion": in Richtung der Kurve drehen
+    winkel: float = 0.0  # Drehung in Grad (zusätzlich zu `entlang`)
+    farbe: str = "black"
+    schrift: Literal["serif", "sans"] | None = None  # None: wie das Diagramm
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)
+    beschriftung_groesse_pt: float | None = None
+    beschriftung_hintergrund: bool = False
+    sichtbar: bool = True
+    id: str | None = None
+
+
+@dataclass
+class Bereich:
+    """Hilfslinie(n) x = a (bzw. y = a) bis zum Bildrand, auf Wunsch mit eingefärbtem Bereich dazwischen."""
+    richtung: Literal["senkrecht", "waagrecht"] = "senkrecht"  # senkrecht: Linien x = von und x = bis
+    von: float = 0.0
+    bis: float | None = None  # None: nur eine Linie
+    linien: bool = True
+    farbe: str = "#555555"
+    staerke_pt: float = 0.8
+    linienstil: str = "--"
+    deckkraft: float = 0.12  # 0: Bereich nicht einfärben
+    sichtbar: bool = True
+    id: str | None = None
+
+
+def bereich_text(e: "Bereich") -> str:
+    v = "x" if e.richtung == "senkrecht" else "y"
+    if e.bis is None:
+        return f"Hilfslinie {v} = {zahl_text(e.von)}"
+    a, b = sorted((e.von, e.bis))
+    return f"Bereich {zahl_text(a)} ≤ {v} ≤ {zahl_text(b)}"
 
 
 def pi_text(wert: float) -> str | None:
@@ -337,10 +388,10 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
-               Kreis: "kreis", Strecke: "strecke", Flaeche: "flaeche"}
+               Kreis: "kreis", Strecke: "strecke", Flaeche: "flaeche", Text: "text", Bereich: "bereich"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6, Flaeche: 1}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6, Flaeche: 1, Text: 7, Bereich: 1}
 
 
 def _rang(e) -> int:
@@ -363,6 +414,10 @@ def ebenen_name(e) -> str:
         return f"Strecke {e.name or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
+    if isinstance(e, Text):
+        return f"Text {e.text}"
+    if isinstance(e, Bereich):
+        return bereich_text(e)
     return f"Winkel {e.beschriftung or ''}".strip()
 
 
@@ -457,6 +512,14 @@ class Diagramm:
     @property
     def flaechen(self) -> list[Flaeche]:
         return [e for e in self.ebenen if isinstance(e, Flaeche)]
+
+    @property
+    def texte(self) -> list[Text]:
+        return [e for e in self.ebenen if isinstance(e, Text)]
+
+    @property
+    def bereiche(self) -> list[Bereich]:
+        return [e for e in self.ebenen if isinstance(e, Bereich)]
 
     def _index(self, element) -> int:
         for i, e in enumerate(self.ebenen):
@@ -579,6 +642,20 @@ class Diagramm:
         fl = Flaeche(oben, unten, von, bis, **einstellungen)
         self._einfuegen(fl)
         return fl
+
+    def text(self, text: str, x: float = 0.0, y: float = 0.0, **einstellungen) -> Text:
+        """Freier Text bei (x, y); mit lage="funktion", funktion=f über der Kurve, siehe Klasse Text."""
+        t = Text(text, x=x, y=y, **einstellungen)
+        if t.lage == "funktion" and t.funktion is None:
+            raise ValueError("Text an einer Funktion braucht funktion=…")
+        self._einfuegen(t)
+        return t
+
+    def bereich(self, von: float, bis: float | None = None, **einstellungen) -> Bereich:
+        """Hilfslinien x = von und x = bis (richtung="waagrecht": y = …) mit eingefärbtem Bereich."""
+        b = Bereich(von=von, bis=bis, **einstellungen)
+        self._einfuegen(b)
+        return b
 
     def schnittstellen(self, f: Funktion, g: Funktion | None, von: float, bis: float) -> list[float]:
         """x-Werte, an denen sich f und g (bzw. f und die x-Achse) im Intervall schneiden."""
@@ -782,6 +859,7 @@ class Diagramm:
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
             Kreis: self._kreis, Strecke: self._strecke, Flaeche: self._flaeche,
+            Text: self._text, Bereich: self._bereich,
         }
         for nummer, e in enumerate(self.ebenen):
             z = 10 * (nummer + 1)  # jede Ebene hat 10 Stufen Platz für ihre Teile
@@ -792,6 +870,64 @@ class Diagramm:
             else:
                 zeichner[type(e)](ax, e, z)
         return fig
+
+    def text_lage(self, t: Text) -> tuple[float, float]:
+        """Ankerpunkt des Textes in Koordinaten."""
+        if t.lage == "papier":
+            return self.x.start + self._mm_x(t.x), self.y.ende - self._mm_y(t.y)
+        if t.lage == "funktion":
+            if t.funktion is None:
+                raise ValueError("Text: Funktion fehlt")
+            return t.x, float(self.werte(t.funktion)(np.array([t.x]))[0])
+        return t.x, t.y
+
+    def _text(self, ax, t: Text, z: float) -> None:
+        if not t.text:
+            return
+        x, y = self.text_lage(t)
+        if not self._im_bereich(x, y, rand_mm=5):
+            return
+        winkel = t.winkel
+        va = "center"
+        if t.lage == "funktion":
+            va = "bottom"  # über der Kurve, nicht auf ihr
+            if t.entlang:
+                h = 1e-4 * max(self.x.ende - self.x.start, 1e-6)
+                links, rechts = (float(v) for v in self.werte(t.funktion)(np.array([t.x - h, t.x + h])))
+                if math.isfinite(rechts - links):
+                    m = (rechts - links) / (2 * h) * self._mm_pro_y() / self._mm_pro_x()
+                    winkel += math.degrees(math.atan(m))
+            # 1 mm Abstand von der Kurve, senkrecht zur Schrift
+            w = math.radians(winkel)
+            x, y = x - self._mm_x(math.sin(w)), y + self._mm_y(math.cos(w))
+        x, y = self._verschoben(t, x, y)
+        schrift = {}
+        if t.schrift is not None:
+            text_schrift, formel_schrift = SCHRIFTEN[t.schrift]
+            schrift = {"fontfamily": text_schrift, "math_fontfamily": formel_schrift}
+        ax.text(x, y, t.text, ha="center", va=va, rotation=winkel, rotation_mode="anchor", color=t.farbe,
+                zorder=z + 1, clip_on=False, **schrift, **self._textstil(t))
+
+    def _bereich(self, ax, b: Bereich, z: float) -> None:
+        senkrecht = b.richtung == "senkrecht"
+        achse = self.x if senkrecht else self.y
+        werte = [b.von] + ([b.bis] if b.bis is not None else [])
+        if b.bis is not None and b.deckkraft > 0:
+            a, e = max(min(werte), achse.start), min(max(werte), achse.ende)
+            if a < e:
+                if senkrecht:
+                    ax.fill_between([a, e], self.y.start, self.y.ende, color=b.farbe, alpha=b.deckkraft,
+                                    linewidth=0, zorder=z)
+                else:
+                    ax.fill_between([self.x.start, self.x.ende], a, e, color=b.farbe, alpha=b.deckkraft,
+                                    linewidth=0, zorder=z)
+        if b.linien:
+            for w in werte:
+                if not achse.start <= w <= achse.ende:
+                    continue
+                xs, ys = ([w, w], [self.y.start, self.y.ende]) if senkrecht else ([self.x.start, self.x.ende], [w, w])
+                ax.plot(xs, ys, color=b.farbe, linewidth=b.staerke_pt, linestyle=b.linienstil, zorder=z + 1,
+                        clip_on=False)
 
     def _farbe(self, f: Funktion) -> str:
         return f.farbe or FARBEN[0]
@@ -1038,26 +1174,46 @@ class Diagramm:
     def flaechen_beschriftung(self, fl: Flaeche) -> str:
         if not fl.beschriftung:
             return ""
-        if fl.beschriftung == "inhalt":
-            return rf"$A \approx {zahl_text(round(self.flaecheninhalt(fl), 2)).replace(',', '{,}')}$"
+        if fl.beschriftung == "inhalt" and fl.betrag:
+            return f"$A {self._wert_formel(self.flaecheninhalt(fl))}$"
+        if fl.beschriftung in ("inhalt", "integral_wert"):  # ohne Betrag gibt es kein „A =“
+            return self.integral_mit_wert(fl)
         if fl.beschriftung == "integral":
             return self.integral_text(fl)
         return fl.beschriftung
+
+    @staticmethod
+    def _wert_formel(wert: float) -> str:
+        """'= 4{,}5' oder '\\approx 10{,}67' (gerundet auf zwei Stellen)."""
+        gerundet = round(wert, 2)
+        if gerundet == 0:
+            gerundet = 0.0  # kein „−0“
+        zeichen = "=" if abs(wert - gerundet) < 1e-6 * max(1.0, abs(wert)) else r"\approx"
+        return f"{zeichen} {zahl_text(gerundet).replace(',', '{,}')}"
+
+    def integralwert(self, fl: Flaeche) -> float:
+        """Wert des Integrals von `von` bis `bis` über oben − unten (mit Vorzeichen)."""
+        xs = np.linspace(fl.von, fl.bis, 4001)
+        y = self.werte(fl.oben)(xs) - (self.werte(fl.unten)(xs) if fl.unten is not None else 0.0)
+        return float(np.sum((y[1:] + y[:-1]) / 2 * np.diff(xs)))
+
+    def integral_mit_wert(self, fl: Flaeche) -> str:
+        """∫ … dx = Wert (Flächeninhalt bei Betrag, sonst der Wert des Integrals)."""
+        wert = self.flaecheninhalt(fl) if fl.betrag else self.integralwert(fl)
+        return self.integral_text(fl)[:-1] + f" {self._wert_formel(wert)}$"
 
     def integral_text(self, fl: Flaeche) -> str:
         """Das Integral zur Fläche als Formel, z. B. $\\int_{-2}^{1} (f(x) - g(x))\\,dx$."""
         a, b = (self.zahl_beschriftung(self.x, w).strip("$") for w in (fl.von, fl.bis))
         a, b = (t.replace(",", "{,}") for t in (a, b))
+        # Reihenfolge wie ausgewählt; der Betrag steht nur, wo er nötig ist: beim Flächeninhalt, wenn
+        # die erste Funktion nicht überall über der zweiten (bzw. über der x-Achse) liegt
         oben, unten = fl.oben.id, (fl.unten.id if fl.unten is not None else None)
-        vorzeichen = self._lage_der_kurven(fl)
+        betrag = fl.betrag and self._lage_der_kurven(fl) != 1
         if unten is None:
-            innen = f"|{oben}(x)|" if vorzeichen == 0 else f"{oben}(x)"
-        elif vorzeichen == 0:  # die Kurven wechseln sich oben ab
-            innen = rf"|{oben}(x) - {unten}(x)|"
-        else:  # immer obere minus untere Funktion
-            if vorzeichen < 0:
-                oben, unten = unten, oben
-            innen = f"({oben}(x) - {unten}(x))"
+            innen = f"|{oben}(x)|" if betrag else f"{oben}(x)"
+        else:
+            innen = f"|{oben}(x) - {unten}(x)|" if betrag else f"({oben}(x) - {unten}(x))"
         return rf"$\int_{{{a}}}^{{{b}}} {innen}\,dx$"
 
     def _lage_der_kurven(self, fl: Flaeche) -> int:

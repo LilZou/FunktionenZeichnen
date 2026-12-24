@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import (Achse, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
+from ..diagramm import (Achse, Bereich, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
                         _gerade_m_b, flaechen_text, zahl_text)
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
@@ -79,6 +79,10 @@ def anzeige_name(e) -> str:
         return f"Strecke {lesbar(e.name) or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
+    if isinstance(e, Text):
+        return f"Text „{lesbar(e.text)}“"
+    if isinstance(e, Bereich):
+        return bereich_text(e)
     return str(e)
 
 
@@ -133,7 +137,9 @@ class Hauptfenster(QMainWindow):
                                ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
                                ("Strecke", self.strecke_hinzufuegen),
                                None,
-                               ("Fläche (Integral)", self.flaeche_hinzufuegen)):
+                               ("Fläche (Integral)", self.flaeche_hinzufuegen),
+                               ("Hilfslinien / Bereich markieren", self.bereich_hinzufuegen),
+                               ("Text", self.text_hinzufuegen)):
             if eintrag is None:
                 menue.addSeparator()
                 continue
@@ -191,10 +197,34 @@ class Hauptfenster(QMainWindow):
         haupt.addWidget(self.vorschau)
         haupt.setStretchFactor(1, 1)
         haupt.setSizes([430, 700])
+        # die linke Seite darf ganz weggeschoben werden – dann holt ☰ oben links sie zurück
+        haupt.setCollapsible(0, True)
+        self.haupt = haupt
+        self.menue_knopf = QToolButton(self.vorschau)
+        self.menue_knopf.setText("☰")
+        self.menue_knopf.setToolTip("Einstellungen wieder einblenden")
+        self.menue_knopf.setFixedSize(34, 30)
+        self.menue_knopf.setStyleSheet("QToolButton { font-size: 18px; }")
+        self.menue_knopf.move(6, 6)
+        self.menue_knopf.clicked.connect(self._links_einblenden)
+        self.menue_knopf.hide()
+        haupt.splitterMoved.connect(lambda *_: self._menue_knopf_pruefen())
         self.setCentralWidget(haupt)
         self.resize(1250, 800)
 
         self._diagramm_setzen(self.d, None)
+
+    def _menue_knopf_pruefen(self) -> None:
+        zu = self.haupt.sizes()[0] == 0
+        self.menue_knopf.setVisible(zu)
+        if zu:
+            self.menue_knopf.raise_()
+
+    def _links_einblenden(self) -> None:
+        links = self.haupt.widget(0)
+        breite = max(links.minimumSizeHint().width(), 340)
+        self.haupt.setSizes([breite, max(self.haupt.width() - breite - self.haupt.handleWidth(), 100)])
+        self._menue_knopf_pruefen()
 
     # ------------------------------------------------------------------ Aufbau
 
@@ -282,7 +312,9 @@ class Hauptfenster(QMainWindow):
         karte = Kaertchen(e, anzeige_name(e))
         if isinstance(e, Flaeche):
             karte.formel_quelle = lambda fl=e: self._flaechen_formel(fl)
-            karte.setToolTip("Fläche – darunter der Flächeninhalt (Teile unter der x-Achse zählen positiv)")
+            karte.setToolTip("Fläche mit Integral und Wert")
+        elif isinstance(e, Text):  # Text mit Formel ($…$) auch im Kärtchen als Formel
+            karte.formel_quelle = lambda t=e: t.text if "$" in t.text else None
         karte.aktualisieren(anzeige_name(e), self.d.ist_sichtbar(e))
         karte.haken.connect(lambda an, it=item: it.setCheckState(
             Qt.CheckState.Checked if an else Qt.CheckState.Unchecked))
@@ -293,8 +325,9 @@ class Hauptfenster(QMainWindow):
 
     def _flaechen_formel(self, fl) -> str:
         """Integral der Fläche mit Flächeninhalt – für das Kärtchen."""
-        inhalt = zahl_text(round(self.d.flaecheninhalt(fl), 2)).replace(",", "{,}")
-        return self.d.integral_text(fl)[:-1] + rf"\quad A \approx {inhalt}$"
+        if fl.betrag:
+            return self.d.integral_text(fl)[:-1] + rf"\quad A {self.d._wert_formel(self.d.flaecheninhalt(fl))}$"
+        return self.d.integral_mit_wert(fl)
 
     def _formular_fuer_funktion(self, f):
         """Das Eigenschaften-Formular dieser Funktion (vorher auswählen, falls nötig)."""
@@ -615,6 +648,19 @@ class Hauptfenster(QMainWindow):
             s = self.d.strecke(punkt1=(x1, 0.0), punkt2=(x2, self.d.y.schritt))
         self._neues_element(s)
 
+    def bereich_hinzufuegen(self) -> None:
+        """Zwei senkrechte Hilfslinien mit leicht eingefärbtem Bereich dazwischen."""
+        self._neues_element(self.d.bereich(self._runde_stelle(0.3), self._runde_stelle(0.6)))
+
+    def text_hinzufuegen(self) -> None:
+        x, y = self.d.x, self.d.y
+        t = self.d.text("Text", round((x.start + x.ende) / 2, 6), round(y.start + 0.8 * (y.ende - y.start), 6))
+        self._neues_element(t)
+        formular = self.eigenschaften.widget()
+        if hasattr(formular, "text_feld"):  # gleich lostippen können
+            formular.text_feld.setFocus()
+            formular.text_feld.selectAll()
+
     def flaeche_hinzufuegen(self) -> None:
         """Fläche unter der zuletzt angelegten Funktion – zwischen zwei Nullstellen, falls es sie gibt."""
         funktionen = [f for f in self.d.funktionen if f.sichtbar]
@@ -801,6 +847,8 @@ def _haengt_ab(a, e) -> bool:
         return any(g is e for g in a.geraden) or a.kreis is e
     if isinstance(a, Flaeche):
         return a.oben is e or a.unten is e
+    if isinstance(a, Text):
+        return a.funktion is e
     if isinstance(a, Strecke):
         return any(getattr(a, n) is e for n in ("kreis1", "kreis2", "funktion1", "funktion2", "bezug1", "bezug2"))
     if isinstance(a, Funktion) and isinstance(e, Funktion) and a is not e and isinstance(a.term, str) and e.id:

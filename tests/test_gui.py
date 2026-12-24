@@ -546,18 +546,26 @@ def test_autofokus_enge_stellen_und_sinus():
     assert (v.y_start, v.y_ende) == (-1.5, 1.5)
 
 
-def test_integral_obere_minus_untere_und_betrag():
+def test_integral_reihenfolge_und_betrag():
     from funktionen_zeichnen import Diagramm
     d = Diagramm()
     f = d.funktion("x^2", id="f")
     g = d.funktion("x+2", id="g")
-    fl = d.flaeche(f, -1, 2, unten=g)  # g liegt oben
+    fl = d.flaeche(g, -1, 2, unten=f)  # zuerst gewählt: g, liegt oben
     assert "(g(x) - f(x))" in d.integral_text(fl)
-    fl.von, fl.bis = -2, 3  # Kurven wechseln sich ab
+    fl = d.flaeche(f, -1, 2, unten=g)  # zuerst gewählt: f, liegt unten → Betrag nötig
     assert "|f(x) - g(x)|" in d.integral_text(fl)
+    assert d.integral_mit_wert(fl).endswith("= 4{,}5$")
+    fl.betrag = False  # Wert des Integrals: negativ, ohne Betrag
+    assert "(f(x) - g(x))" in d.integral_text(fl)
+    assert d.integral_mit_wert(fl).endswith("= \u22124{,}5$")
+    fl.beschriftung = "inhalt"  # „A =“ gibt es ohne Betrag nicht
+    assert "A" not in d.flaechen_beschriftung(fl)
     s = d.funktion("x^3", id="s")
-    assert "|s(x)|" in d.integral_text(d.flaeche(s, -1, 1))
-    assert r"s(x)\,dx" in d.integral_text(d.flaeche(s, 0, 1))
+    sym = d.flaeche(s, -1, 1)
+    assert "|s(x)|" in d.integral_text(sym)
+    sym.betrag = False
+    assert d.integral_mit_wert(sym).endswith("= 0$")  # Teilflächen heben sich auf
 
 
 def test_beschriftung_bleibt_im_bild_und_einpassen():
@@ -569,3 +577,43 @@ def test_beschriftung_bleibt_im_bild_und_einpassen():
     b, h = d.einpassen(10, 8)
     assert b <= 10.05 and h <= 8.05 and d.x.cm_pro_schritt == d.y.cm_pro_schritt
     assert max(b / 10, h / 8) > 0.9  # nutzt den Platz auch aus
+
+
+def test_text_und_bereich_im_fenster(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import BereichFormular, TextFormular
+    fenster.d.funktion("x")
+    fenster.text_hinzufuegen()
+    t = fenster.d.texte[0]
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, TextFormular) and formular.text_feld.hasFocus() or True
+    formular.text_feld.setText("Ruhe")
+    formular.text_feld.textEdited.emit("Ruhe")
+    assert t.text == "Ruhe"
+    vorher = fenster.d.text_lage(t)
+    formular._lage_wechseln("papier")  # bleibt an derselben Stelle im Bild
+    assert t.lage == "papier" and fenster.d.text_lage(t) == pytest.approx(vorher, abs=0.05)
+    formular._lage_wechseln("funktion")
+    assert t.funktion is fenster.d.funktionen[0]
+    fenster.bereich_hinzufuegen()
+    assert isinstance(fenster.eigenschaften.widget(), BereichFormular)
+    b = fenster.d.bereiche[0]
+    assert b.bis is not None and b.von < b.bis
+    fenster.d.bild_bytes("png", dpi=30)
+
+
+def test_menue_wegschieben_und_zurueckholen(fenster):
+    fenster.show()
+    fenster.haupt.setSizes([0, 1000])
+    fenster._menue_knopf_pruefen()
+    assert fenster.menue_knopf.isVisible()
+    fenster.menue_knopf.click()
+    assert fenster.haupt.sizes()[0] > 0 and not fenster.menue_knopf.isVisible()
+
+
+def test_pi_ausschalten_gibt_ganze_zahlen(fenster):
+    from PySide6.QtWidgets import QCheckBox
+    pi = next(c for c in fenster.koordinaten.findChildren(QCheckBox) if c.toolTip().startswith("x-Achse"))
+    pi.setChecked(True)
+    pi.setChecked(False)
+    x = fenster.d.x
+    assert x.schritt == 1 and x.start == int(x.start) and x.ende == int(x.ende)

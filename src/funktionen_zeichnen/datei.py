@@ -31,6 +31,7 @@ from .diagramm import (
     FESTE_EBENEN,
     Achse,
     AchsenStil,
+    Bereich,
     Diagramm,
     Funktion,
     Gitter,
@@ -40,6 +41,7 @@ from .diagramm import (
     Punkt,
     Steigungsdreieck,
     Strecke,
+    Text,
     Winkel,
     pi_text,
 )
@@ -51,7 +53,7 @@ VERSION = 1
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
 # Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
 _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
-             "winkel": Winkel, "strecke": Strecke, "flaeche": Flaeche}
+             "winkel": Winkel, "strecke": Strecke, "flaeche": Flaeche, "text": Text, "bereich": Bereich}
 _VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
 _PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "beschriftung_versatz"}
@@ -64,6 +66,8 @@ _ZAHL_FELDER = {
     Steigungsdreieck: {"x1", "x2"},
     Strecke: {"x1", "x2"},
     Flaeche: {"von", "bis"},
+    Text: {"x", "y"},
+    Bereich: {"von", "bis"},
 }
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
           Winkel: ("art", "beschriftung")}

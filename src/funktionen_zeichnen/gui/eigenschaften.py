@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import (FESTE_EBENEN, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
+from ..diagramm import (FESTE_EBENEN, Bereich, Diagramm, Flaeche, Text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
                         zahl_text)
 from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
@@ -244,12 +244,15 @@ class KoordinatenFormular(Formular):
             if achse.subschritt:
                 achse.subschritt = einheit / 2
             achse.beschriftung_schritt = None
-            raster = achse.subschritt or achse.schritt
+            # zurück zu ganzen Zahlen bzw. zu Vielfachen des Untergitters bei π
+            raster = (achse.subschritt or achse.schritt) if an else achse.schritt
             achse.start = math.floor(achse.start / raster + 1e-9) * raster
             achse.ende = math.ceil(achse.ende / raster - 1e-9) * raster
         for feld, a, _ in self.felder:
-            if a is achse:
+            if a is achse:  # Anzeige umstellen, ohne dass das Feld seinen alten Wert zurückmeldet
+                feld.blockSignals(True)
                 feld.pi_modus(an)
+                feld.blockSignals(False)
         self.aktualisieren()
         self.geaendert.emit()
 
@@ -1077,7 +1080,7 @@ class StreckeFormular(Formular):
 
 class FlaecheFormular(Formular):
     BESCHRIFTUNG = {"keine": "", "Flächeninhalt (A ≈ …)": "inhalt", "Integral mit Grenzen": "integral",
-                    "eigener Text": None}
+                    "Integral mit Wert (∫ … = …)": "integral_wert", "eigener Text": None}
 
     def __init__(self, d: Diagramm, fl: Flaeche):
         super().__init__("Fläche (Integral)")
@@ -1114,10 +1117,23 @@ class FlaecheFormular(Formular):
         self.meldung = FehlerZeile()
         self.form.addRow(self.meldung)
 
+        betrag = self.schalter(fl, "betrag", "Flächeninhalt berechnen (Betrag)")
+        betrag.setToolTip("An: Flächeninhalt – Teile unter der x-Achse bzw. unter der anderen Kurve zählen "
+                          "positiv, im Integral steht dann |…|.\nAus: Wert des Integrals – kann negativ oder 0 "
+                          "sein, wenn sich Teilflächen aufheben.")
+
         zeile = QHBoxLayout()
         art = QComboBox()
         art.addItems(list(self.BESCHRIFTUNG))
         werte = list(self.BESCHRIFTUNG.values())
+
+        def inhalt_erlauben(an: bool) -> None:
+            """„A ≈ …“ gibt es nur beim Flächeninhalt; sonst zum Integral mit Wert wechseln."""
+            art.model().item(1).setEnabled(an)
+            if not an and art.currentIndex() == 1:
+                art.setCurrentIndex(werte.index("integral_wert"))
+
+        betrag.toggled.connect(inhalt_erlauben)
         eigener = fl.beschriftung not in werte
         art.setCurrentIndex(len(werte) - 1 if eigener else werte.index(fl.beschriftung))
         text = QLineEdit(fl.beschriftung if eigener else "")
@@ -1134,6 +1150,7 @@ class FlaecheFormular(Formular):
         zeile.addWidget(art)
         zeile.addWidget(text, 1)
         self.form.addRow("Beschriftung", zeile)
+        inhalt_erlauben(fl.betrag)
         self.schalter(fl, "schraffur", "schraffieren (gut für Schwarz-Weiß-Druck)")
 
         erweitert = Aufklapper()
@@ -1155,7 +1172,8 @@ class FlaecheFormular(Formular):
         self.schalter(fl, "schraffur_umgekehrt", "Schraffur andersherum (\\\\\\ statt ///)", form=erweitert.form)
         beschriftung_feinjustage(self, fl, erweitert.form)
         self.aussen.addWidget(erweitert)
-        self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))
+        self.form.addRow(hinweis("Im Integral steht die zuerst gewählte Funktion vorne. Das Kärtchen zeigt "
+                                 "Integral und Wert."))
         self.ende()
 
     def _schnittstellen(self) -> None:
@@ -1182,6 +1200,112 @@ class SpaeterFormular(Formular):
         self.ende()
 
 
+class TextFormular(Formular):
+    LAGEN = {"an Koordinaten (x | y)": "koordinaten", "fest im Bild (mm von links oben)": "papier",
+             "über einer Funktion": "funktion"}
+
+    def __init__(self, d: Diagramm, t: Text):
+        super().__init__("Text")
+        self.d, self.t = d, t
+        self.text_feld = QLineEdit(t.text)
+        self.text_feld.setPlaceholderText("z. B. beschleunigt oder $v_0$")
+        self.text_feld.textEdited.connect(lambda w: self._setze(t, "text", w))
+        self.form.addRow("Text", self.text_feld)
+
+        lagen = {k: v for k, v in self.LAGEN.items() if v != "funktion" or d.funktionen}
+        self.lage = QComboBox()
+        self.lage.addItems(list(lagen))
+        self.lage.setCurrentIndex(list(lagen.values()).index(t.lage) if t.lage in lagen.values() else 0)
+        self.lage.currentIndexChanged.connect(lambda i: self._lage_wechseln(list(lagen.values())[i]))
+        self.form.addRow("Lage", self.lage)
+
+        self.koord = QHBoxLayout()
+        self.kx, self.ky = ZahlFeld(t.x), ZahlFeld(t.y)
+        for name, feld, attr in (("x", self.kx, "x"), ("y", self.ky, "y")):
+            feld.wert_geaendert.connect(lambda w, a=attr: w is not None and self._setze(t, a, w))
+            self.koord.addWidget(QLabel(name))
+            self.koord.addWidget(feld, 1)
+        self.form.addRow("Stelle", self.koord)
+        self.papier = QHBoxLayout()
+        self.mx = Zahl(t.x, minimum=-50, maximum=500, schritt=1, dezimalen=1, einheit="mm")
+        self.my = Zahl(t.y, minimum=-50, maximum=500, schritt=1, dezimalen=1, einheit="mm")
+        for name, feld, attr in (("→", self.mx, "x"), ("↓", self.my, "y")):
+            feld.valueChanged.connect(lambda w, a=attr: self._setze(t, a, w))
+            self.papier.addWidget(QLabel(name))
+            self.papier.addWidget(feld, 1)
+        self.form.addRow("von links oben", self.papier)
+        self.funktion = QComboBox()
+        for f in d.funktionen:
+            self.funktion.addItem(funktions_text(f), f)
+            if f is t.funktion:
+                self.funktion.setCurrentIndex(self.funktion.count() - 1)
+        self.funktion.currentIndexChanged.connect(lambda i: self._setze(t, "funktion", self.funktion.itemData(i)))
+        self.form.addRow("Funktion", self.funktion)
+        self.fx = ZahlFeld(t.x)
+        self.fx.wert_geaendert.connect(lambda w: w is not None and self._setze(t, "x", w))
+        self.form.addRow("bei x =", self.fx)
+        self.entlang = self.schalter(t, "entlang", "entlang der Kurve drehen")
+        self.zahl(t, "winkel", "Drehung", minimum=-180, maximum=180, schritt=5, dezimalen=1, einheit="°")
+        self.farbe(t, "farbe", "Farbe")
+        self.auswahl(t, "schrift", "Schrift", {"wie das Diagramm": None, "mit Serifen": "serif",
+                                              "ohne Serifen": "sans"})
+        beschriftung_feinjustage(self, t, self.form)
+        self.form.addRow(hinweis("Formeln mit $…$, z. B. $v_0$ oder $\\Delta s$. „Fest im Bild“ bleibt beim "
+                                 "Verschieben des Ausschnitts an seiner Stelle."))
+        self._zeilen_zeigen()
+        self.ende()
+
+    def _zeilen_zeigen(self) -> None:
+        lage = self.t.lage
+        self.form.setRowVisible(self.koord, lage == "koordinaten")
+        self.form.setRowVisible(self.papier, lage == "papier")
+        for w in (self.funktion, self.fx, self.entlang):
+            self.form.setRowVisible(w, lage == "funktion")
+
+    def _lage_wechseln(self, lage: str) -> None:
+        """Text bleibt beim Wechsel der Lage-Art möglichst an derselben Stelle im Bild."""
+        d, t = self.d, self.t
+        try:
+            x, y = d.text_lage(t)
+        except (ValueError, TypeError):
+            x, y = (d.x.start + d.x.ende) / 2, (d.y.start + d.y.ende) / 2
+        if lage == "papier":
+            t.x, t.y = round((x - d.x.start) * d._mm_pro_x(), 1), round((d.y.ende - y) * d._mm_pro_y(), 1)
+        else:
+            t.x, t.y = round(x, 4), round(y, 4)
+        if lage == "funktion" and t.funktion is None and d.funktionen:
+            t.funktion = d.funktionen[0]
+        t.lage = lage
+        for feld, wert in ((self.kx, t.x), (self.ky, t.y), (self.fx, t.x)):
+            feld.setText(zahl_oder_pi(wert))
+        for feld, wert in ((self.mx, t.x), (self.my, t.y)):
+            feld.blockSignals(True)
+            feld.setValue(wert)
+            feld.blockSignals(False)
+        self._zeilen_zeigen()
+        self.geaendert.emit()
+
+
+class BereichFormular(Formular):
+    def __init__(self, d: Diagramm, b: Bereich):
+        super().__init__("Hilfslinien / Bereich")
+        self.auswahl(b, "richtung", "Linien", {"senkrecht (x = …)": "senkrecht", "waagrecht (y = …)": "waagrecht"})
+        von = ZahlFeld(b.von)
+        von.wert_geaendert.connect(lambda w: w is not None and self._setze(b, "von", w))
+        self.form.addRow("bei", von)
+        self.optional_zahl(b, "bis", "und bei", "nur eine Linie")
+        self.schalter(b, "linien", "Hilfslinien zeichnen")
+        self.farbe(b, "farbe", "Farbe")
+        deckkraft = Zahl(b.deckkraft * 100, minimum=0, maximum=100, schritt=5, dezimalen=0, einheit="%")
+        deckkraft.valueChanged.connect(lambda w: self._setze(b, "deckkraft", w / 100))
+        self.form.addRow("Bereich einfärben", deckkraft)
+        self.auswahl(b, "linienstil", "Linienart", LINIENARTEN)
+        self.zahl(b, "staerke_pt", "Linienstärke", minimum=0.1, maximum=5, schritt=0.1, einheit="pt")
+        self.form.addRow(hinweis("Die Linien reichen immer bis zum Bildrand. Deckkraft 0 %: nur die Linien, "
+                                 "ohne Farbe dazwischen."))
+        self.ende()
+
+
 def formular_fuer(d: Diagramm, element) -> Formular:
     if element == "gitter":
         return GitterFormular(d)
@@ -1205,4 +1329,8 @@ def formular_fuer(d: Diagramm, element) -> Formular:
         return StreckeFormular(d, element)
     if isinstance(element, Flaeche):
         return FlaecheFormular(d, element)
+    if isinstance(element, Text):
+        return TextFormular(d, element)
+    if isinstance(element, Bereich):
+        return BereichFormular(d, element)
     return SpaeterFormular(type(element).__name__)

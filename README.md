@@ -178,6 +178,18 @@ und der x-Achse oder zwischen zwei Funktionen. „Grenzen an die Schnittstellen 
 Schnittpunkte im Bild. Beschriftung wahlweise mit dem Flächeninhalt (A ≈ …), dem Integral mit
 Grenzen oder eigenem Text; Schraffur für den Schwarz-Weiß-Druck (unter „Erweitert“ auch andersherum, falls sie parallel zur Kurve läuft).
 In Python: `d.flaeche(f, -2, 2)`, `d.flaeche(f, -2, 1, unten=g, beschriftung="integral")`.
+Im Integral steht die zuerst gewählte Funktion vorne. „Flächeninhalt berechnen (Betrag)“ (Standard)
+schreibt bei Bedarf |f(x) − g(x)|; ausgeschaltet wird der Wert des Integrals berechnet, der auch negativ
+oder 0 sein kann (Beschriftung „Integral mit Wert“, ohne „A =“).
+
+**Hilfslinien / Bereich markieren:** senkrechte (x = …) oder waagrechte (y = …) gestrichelte Linien bis
+zum Bildrand, der Bereich dazwischen auf Wunsch eingefärbt (Deckkraft 0 %: nur Linien) – z. B. für
+Bewegungsabschnitte im s-t-Diagramm. **Text:** freier Text an Koordinaten, fest im Bild (mm von links
+oben) oder über einer Funktion (auf Wunsch entlang der Kurve gedreht); Drehung, Farbe, Größe, Schrift
+mit/ohne Serifen, Formeln mit `$…$`. In Python: `d.bereich(2, 5)`, `d.text("Ruhe", 3.5, 6)`,
+`d.text("beschleunigt", lage="funktion", funktion=s, x=1, entlang=True)`.
+
+Die linke Seite lässt sich ganz wegschieben; das Symbol ☰ oben links in der Vorschau holt sie zurück.
 
 Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), der in der Ebenenliste
 steht und auf Wunsch auch im Bild. Bei einer x-Achse in Vielfachen von π beschriftet das
