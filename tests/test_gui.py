@@ -530,3 +530,16 @@ def test_autofokus_gebrochenrational_kein_fehlalarm():
     d.funktion("1/x")
     v = autofokus.vorschlag(d)
     assert (v.y_start, v.y_ende) == (-5, 5)  # gleiche Einheiten wie im Schulbuch
+
+
+def test_autofokus_enge_stellen_und_sinus():
+    from funktionen_zeichnen import Diagramm, autofokus
+    d = Diagramm()
+    d.funktion("x^3-x")
+    v = autofokus.vorschlag(d)
+    assert (v.x_start, v.x_ende) == (-2, 2) and v.y_ende >= 1  # nicht gequetscht
+    d = Diagramm()
+    f = d.funktion("sin(x)")
+    assert not autofokus.interessante_stellen(d, f).pol  # grobes Raster weit draußen ist kein Pol
+    v = autofokus.vorschlag(d)
+    assert (v.y_start, v.y_ende) == (-1.5, 1.5)

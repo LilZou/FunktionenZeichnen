@@ -112,6 +112,19 @@ def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
         return (np.isfinite(ys[i]) and np.isfinite(ys[j])
                 and abs(ys[i] - ys[j]) < 1e-2 * (abs(ys[i]) + abs(ys[j])) + 1e-3 * (skala + 1))
 
+    def steil(i: int, j: int) -> bool:
+        """Steigen die Werte zur Sprungstelle hin stark an (wie an einer Polstelle)?"""
+        spitze = max(abs(ys[i]), abs(ys[j]))
+        weiter = [abs(ys[k]) for k in (i - 20, j + 20) if 0 <= k < len(ys) and np.isfinite(ys[k])]
+        if spitze > 10 * (skala + 1):
+            return True
+        # Betrag wächst auf beiden Seiten gleichmäßig zur Stelle hin (bei sin auf grobem Raster nicht)
+        for seite in (range(i - 6, i + 1), range(j + 6, j - 1, -1)):
+            werte = [abs(ys[k]) for k in seite if 0 <= k < len(ys)]
+            if len(werte) < 7 or not all(np.isfinite(werte)) or any(b <= a for a, b in zip(werte, werte[1:])):
+                return False
+        return bool(weiter) and spitze > 5 * max(weiter)
+
     for werte, art in ((ys, "null"), (ys1, "extrem"), (ys2, "wende")):
         endlich = werte[np.isfinite(werte)]
         rauschen = 1e-9 * float(np.median(np.abs(endlich))) if art != "null" and endlich.size else 0.0
@@ -119,7 +132,8 @@ def _stellen_gecacht(term, kontext_eintraege: tuple, name) -> Stellen:
             x = (xs[i] + xs[j]) / 2
             x_stellen.append(x)
             if art == "null":
-                if not stetig(i, j) and np.isfinite(ys[i]) and np.isfinite(ys[j]):
+                if (not stetig(i, j) and np.isfinite(ys[i]) and np.isfinite(ys[j])
+                        and steil(i, j)):  # nur ein grobes Raster (sin weit draußen) ist kein Pol
                     pol = True  # Vorzeichenwechsel mit Sprung, z. B. 1/x bei 0
                     polstellen.append(x)
                 continue
@@ -182,14 +196,23 @@ def _runden(von: float, bis: float, pi: bool) -> tuple[float, float, float]:
 def x_bereich(d, funktionen) -> tuple[float, float]:
     """Ungerundeter x-Bereich, der alle interessanten Stellen (und den Ursprung) zeigt."""
     xs = [0.0]
+    pol = False
     for f in funktionen:
-        xs += interessante_stellen(d, f).x
+        st = interessante_stellen(d, f)
+        xs += st.x
+        pol |= st.pol
         if f.von is not None:
             xs.append(f.von)
         if f.bis is not None:
             xs.append(f.bis)
     von, bis = min(xs), max(xs)
     if -STANDARD_BREITE / 2 <= von and bis <= STANDARD_BREITE / 2:
+        if not pol and len(set(round(x, 6) for x in xs)) >= 4 and bis - von < STANDARD_BREITE / 2:
+            # viele Stellen auf engem Raum (x³ − x: alles zwischen −1 und 1): näher heran, sonst
+            # wird der Graph zu einem steilen Strich gequetscht
+            breite = max(4.0, 2 * (bis - von))
+            mitte = (von + bis) / 2
+            return mitte - breite / 2, mitte + breite / 2
         return -STANDARD_BREITE / 2, STANDARD_BREITE / 2   # passt ins übliche −5 … 5
     if bis - von < STANDARD_BREITE * 0.8:
         # wenige, nahe Stellen (z. B. x², 2x+1, ln x): Standardbreite um diese Stellen herum
@@ -238,6 +261,14 @@ def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
             unten, oben = unten - 1, oben + 1
         rand = 0.08 * (oben - unten)
         unten, oben = unten - (rand if unten < 0 else 0.5 * rand), oben + (rand if oben > 0 else 0.5 * rand)
+    if not mit_pol and bis - von < STANDARD_BREITE:
+        # enger x-Bereich (x³ − x): möglichst gleiche Einheiten, damit die Kurve nicht gestaucht wirkt –
+        # höchstens doppelt so hoch wie berechnet
+        spanne = oben - unten
+        ziel = min(bis - von, 2 * spanne)
+        if ziel > spanne:
+            mitte = (oben + unten) / 2
+            unten, oben = mitte - ziel / 2, mitte + ziel / 2
     if mit_pol:
         # Äste an Polstellen brauchen Platz: wie im Schulbuch möglichst gleiche Einheiten auf beiden
         # Achsen (1/x auf −5 … 5 × −5 … 5), aber höchstens viermal so hoch wie berechnet
