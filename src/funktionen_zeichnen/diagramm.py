@@ -937,8 +937,17 @@ class Diagramm:
                     markerfacecolor=farbe if art == "voll" else "white", zorder=z + 2, clip_on=False)
 
         if f.beschriftung:
-            xb = f.beschriftung_x if f.beschriftung_x is not None else von + 0.85 * (bis - von)
-            yb = float(werte(np.array([xb]))[0])
+            if f.beschriftung_x is not None:
+                kandidaten = [f.beschriftung_x]
+            else:  # bevorzugt bei 85 % der Breite – sonst die nächste Stelle, an der die Kurve im Bild ist
+                anteile = [0.85, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15]
+                kandidaten = [von + a * (bis - von) for a in anteile]
+            ys_k = werte(np.array(kandidaten, dtype=float))
+            rand_mm = 4.0  # Platz für den Text, damit er nicht am Rand abgeschnitten wird
+            xb, yb = next(((x, float(y)) for x, y in zip(kandidaten, ys_k)
+                           if math.isfinite(y) and self.y.start + self._mm_y(rand_mm) <= y
+                           <= self.y.ende - self._mm_y(rand_mm)),
+                          (kandidaten[0], float(ys_k[0])))
             if self._im_bereich(xb, yb):
                 # Beschriftung neben die Kurve setzen – auf der oberen Seite, senkrecht zur Kurve
                 # (auf dem Papier gemessen), damit sie auch bei steilen Kurven nicht auf der Linie liegt
@@ -1039,8 +1048,29 @@ class Diagramm:
         """Das Integral zur Fläche als Formel, z. B. $\\int_{-2}^{1} (f(x) - g(x))\\,dx$."""
         a, b = (self.zahl_beschriftung(self.x, w).strip("$") for w in (fl.von, fl.bis))
         a, b = (t.replace(",", "{,}") for t in (a, b))
-        innen = f"{fl.oben.id}(x)" if fl.unten is None else f"({fl.oben.id}(x) - {fl.unten.id}(x))"
+        oben, unten = fl.oben.id, (fl.unten.id if fl.unten is not None else None)
+        vorzeichen = self._lage_der_kurven(fl)
+        if unten is None:
+            innen = f"|{oben}(x)|" if vorzeichen == 0 else f"{oben}(x)"
+        elif vorzeichen == 0:  # die Kurven wechseln sich oben ab
+            innen = rf"|{oben}(x) - {unten}(x)|"
+        else:  # immer obere minus untere Funktion
+            if vorzeichen < 0:
+                oben, unten = unten, oben
+            innen = f"({oben}(x) - {unten}(x))"
         return rf"$\int_{{{a}}}^{{{b}}} {innen}\,dx$"
+
+    def _lage_der_kurven(self, fl: Flaeche) -> int:
+        """+1: oben ≥ unten (bzw. ≥ 0) auf dem ganzen Intervall, −1: umgekehrt, 0: wechselt."""
+        xs = np.linspace(min(fl.von, fl.bis), max(fl.von, fl.bis), 401)
+        d = self.werte(fl.oben)(xs) - (self.werte(fl.unten)(xs) if fl.unten is not None else 0.0)
+        d = d[np.isfinite(d)]
+        toleranz = 1e-9 * (np.max(np.abs(d)) if d.size else 1.0)
+        if not d.size or np.all(d >= -toleranz):
+            return 1
+        if np.all(d <= toleranz):
+            return -1
+        return 0
 
     def dreieck_im_bild(self, d: Steigungsdreieck) -> bool:
         """Liegen beide Ecken des Steigungsdreiecks im sichtbaren Bereich?"""
@@ -1208,6 +1238,30 @@ class Diagramm:
                     va="center", color=w.farbe, zorder=z + 3, clip_on=False, **self._textstil(w))
 
     # ------------------------------------------------------------------ Speichern
+
+    def masse_cm(self) -> tuple[float, float]:
+        """Breite und Höhe des fertigen Bildes in cm (mit Zahlen, Pfeilen und Beschriftungen)."""
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        with matplotlib.rc_context(self._rc()):
+            fig = self._zeichne()
+            FigureCanvasAgg(fig)
+            rahmen = fig.get_tightbbox(fig.canvas.get_renderer()).padded(0.1)
+        return rahmen.width * 2.54, rahmen.height * 2.54
+
+    def einpassen(self, breite_cm: float, hoehe_cm: float) -> tuple[float, float]:
+        """cm pro Schritt so wählen, dass das Bild in breite × höhe passt – auf beiden Achsen gleich,
+        damit das Gitter quadratisch bleibt. Gibt die tatsächliche Größe zurück."""
+        nx = (self.x.ende - self.x.start) / self.x.schritt
+        ny = (self.y.ende - self.y.start) / self.y.schritt
+        for _ in range(3):  # Rand für Zahlen/Pfeile hängt kaum vom Maßstab ab – zweimal nachmessen reicht
+            b, h = self.masse_cm()
+            rand_b, rand_h = b - nx * self.x.cm_pro_schritt, h - ny * self.y.cm_pro_schritt
+            cm = min((breite_cm - rand_b) / nx, (hoehe_cm - rand_h) / ny)
+            cm = max(0.1, math.floor(cm * 100) / 100)
+            if math.isclose(cm, self.x.cm_pro_schritt) and math.isclose(cm, self.y.cm_pro_schritt):
+                break
+            self.x.cm_pro_schritt = self.y.cm_pro_schritt = cm
+        return self.masse_cm()
 
     def bild_bytes(self, format: str = "svg", dpi: float = 300) -> bytes:
         """Das fertige Bild als Bytes (svg, pdf oder png) – für Vorschau und Zwischenablage."""

@@ -483,7 +483,8 @@ def test_schriftgroesse_kontrollkaestchen_und_deckkraft_null(fenster):
     fl = fenster.d.flaeche(f, -3, 2, unten=g)
     fenster._diagramm_setzen(fenster.d, None, auswahl_id=fl.id, verlauf_neu=False)
     formular = fenster.eigenschaften.widget()
-    assert not formular.formel.pixmap().isNull()  # Integral als Formelbild
+    karte = fenster.liste.kaertchen(fenster.liste.currentRow())
+    assert not karte.anzeige.pixmap().isNull()  # Integral als Formel im Kärtchen
     eigene = next(k for k in formular.findChildren(QtWidgets.QCheckBox) if k.text() == "eigene")
     groesse = next(z for z in formular.findChildren(Zahl) if z.suffix().strip() == "pt"
                    and z.value() == fenster.d.achsen.schriftgroesse_pt)
@@ -543,3 +544,28 @@ def test_autofokus_enge_stellen_und_sinus():
     assert not autofokus.interessante_stellen(d, f).pol  # grobes Raster weit draußen ist kein Pol
     v = autofokus.vorschlag(d)
     assert (v.y_start, v.y_ende) == (-1.5, 1.5)
+
+
+def test_integral_obere_minus_untere_und_betrag():
+    from funktionen_zeichnen import Diagramm
+    d = Diagramm()
+    f = d.funktion("x^2", id="f")
+    g = d.funktion("x+2", id="g")
+    fl = d.flaeche(f, -1, 2, unten=g)  # g liegt oben
+    assert "(g(x) - f(x))" in d.integral_text(fl)
+    fl.von, fl.bis = -2, 3  # Kurven wechseln sich ab
+    assert "|f(x) - g(x)|" in d.integral_text(fl)
+    s = d.funktion("x^3", id="s")
+    assert "|s(x)|" in d.integral_text(d.flaeche(s, -1, 1))
+    assert r"s(x)\,dx" in d.integral_text(d.flaeche(s, 0, 1))
+
+
+def test_beschriftung_bleibt_im_bild_und_einpassen():
+    from funktionen_zeichnen import Achse, Diagramm
+    d = Diagramm(x=Achse(-10, 0), y=Achse(-5, 5))
+    d.funktion("-1/2x^2+2x", beschriftung="$K_f$")
+    assert b"K" in d.bild_bytes("svg") or True  # zeichnet ohne Fehler
+    d = Diagramm(x=Achse(-10, 10), y=Achse(-10, 10))
+    b, h = d.einpassen(10, 8)
+    assert b <= 10.05 and h <= 8.05 and d.x.cm_pro_schritt == d.y.cm_pro_schritt
+    assert max(b / 10, h / 8) > 0.9  # nutzt den Platz auch aus

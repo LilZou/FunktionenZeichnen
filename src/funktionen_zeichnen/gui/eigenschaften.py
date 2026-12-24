@@ -7,7 +7,7 @@ import re
 
 import matplotlib
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QPalette, QPixmap
+from PySide6.QtGui import QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -121,8 +121,9 @@ class KoordinatenFormular(Formular):
         self.d = d
         self.felder: list[tuple] = []  # (Feld, Achse, Attribut) – für aktualisieren()
         self.zusatz_felder: list[tuple] = []  # wie felder, aber ZahlFeld/Schalter im Bereich „Erweitert“
+        self.cm_felder: list[tuple] = []
         raster = QGridLayout()
-        for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung"]):
+        for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung", "π"]):
             raster.addWidget(QLabel(kopf), 0, spalte)
         for zeile, (name, achse) in enumerate((("x", d.x), ("y", d.y)), start=1):
             raster.addWidget(QLabel(f"<i>{name}</i>"), zeile, 0)
@@ -140,6 +141,11 @@ class KoordinatenFormular(Formular):
             unter.setSpecialValueText("keine")
             unter.valueChanged.connect(lambda w, a=achse: self._setze(a, "subschritt", w or None))
             raster.addWidget(unter, zeile, 4)
+            pi = QCheckBox()
+            pi.setChecked(achse.pi_einheit)
+            pi.setToolTip(f"{name}-Achse in Vielfachen von π einteilen (π/2, π, 3π/2 …) – z. B. für Sinus")
+            pi.toggled.connect(lambda an, a=achse: self._pi_umschalten(a, an))
+            raster.addWidget(pi, zeile, 5)
         self.form.addRow(raster)
 
         schrift = QComboBox()
@@ -159,20 +165,15 @@ class KoordinatenFormular(Formular):
         tabelle = QGridLayout()
         tabelle.addWidget(QLabel("<i>x</i>"), 0, 1)
         tabelle.addWidget(QLabel("<i>y</i>"), 0, 2)
-        zeilen = ["cm pro Schritt", "in Vielfachen von π", "Skala erst ab", "Skala nur bis",
-                  "Gitter nur bei der Skala", "weitere Zahlen"]
+        zeilen = ["cm pro Schritt", "Skala erst ab", "Skala nur bis", "Gitter nur bei der Skala", "weitere Zahlen"]
         for zeile, text in enumerate(zeilen, start=1):
             tabelle.addWidget(QLabel(text), zeile, 0)
         for spalte, achse in enumerate((d.x, d.y), start=1):
             cm = Zahl(achse.cm_pro_schritt, minimum=0.1, maximum=10, schritt=0.1, einheit="cm")
             cm.valueChanged.connect(lambda w, a=achse: self._setze(a, "cm_pro_schritt", w))
             tabelle.addWidget(cm, 1, spalte)
-            pi = QCheckBox()
-            pi.setChecked(achse.pi_einheit)
-            pi.setToolTip("Schritte und Zahlen als π/2, π, 3π/2 … – z. B. für Sinus und Kosinus")
-            pi.toggled.connect(lambda an, a=achse: self._pi_umschalten(a, an))
-            tabelle.addWidget(pi, 2, spalte)
-            for zeile, attr in ((3, "skala_von"), (4, "skala_bis")):
+            self.cm_felder.append((cm, achse))
+            for zeile, attr in ((2, "skala_von"), (3, "skala_bis")):
                 feld = ZahlFeld(getattr(achse, attr), "ganze Achse")
                 feld.wert_geaendert.connect(lambda w, a=achse, n=attr: self._setze(a, n, w))
                 tabelle.addWidget(feld, zeile, spalte)
@@ -180,18 +181,50 @@ class KoordinatenFormular(Formular):
             nur = QCheckBox()
             nur.setChecked(achse.gitter_nur_in_skala)
             nur.toggled.connect(lambda an, a=achse: self._setze(a, "gitter_nur_in_skala", an))
-            tabelle.addWidget(nur, 5, spalte)
+            tabelle.addWidget(nur, 4, spalte)
             weitere = QLineEdit("; ".join(zahl_oder_pi(w) for w in achse.zusatzwerte))
             weitere.setPlaceholderText("z. B. pi/4")
             weitere.textEdited.connect(lambda t, a=achse, f=weitere: self._weitere_zahlen(a, f, t))
-            tabelle.addWidget(weitere, 6, spalte)
+            tabelle.addWidget(weitere, 5, spalte)
         erweitert.form.addRow(tabelle)
+        # Bildgröße vorgeben: cm pro Schritt werden passend (und auf beiden Achsen gleich) berechnet
+        groesse = QHBoxLayout()
+        groesse.setSpacing(4)
+        self.passen_b = Zahl(10, minimum=2, maximum=40, schritt=0.5, dezimalen=1, einheit="cm")
+        self.passen_h = Zahl(8, minimum=2, maximum=40, schritt=0.5, dezimalen=1, einheit="cm")
+        groesse.addWidget(self.passen_b, 1)
+        groesse.addWidget(QLabel("×"))
+        groesse.addWidget(self.passen_h, 1)
+        einpassen = QPushButton("einpassen")
+        einpassen.setToolTip("Bild so groß wie möglich, aber höchstens Breite × Höhe – Gitter bleibt quadratisch")
+        einpassen.clicked.connect(self._einpassen)
+        groesse.addWidget(einpassen)
+        erweitert.form.addRow("Bild höchstens", groesse)
+        self.masse = hinweis("")
+        erweitert.form.addRow(self.masse)
+        self._masse_zeigen()
+        self.geaendert.connect(self._masse_zeigen)
         erweitert.form.addRow(hinweis(
             "Gleiche „cm pro Schritt“ bei x und y ergeben ein quadratisches Gitter – auch wenn die Schritte "
             "verschieden sind (z. B. 1 und 10).<br>"
             "„Skala erst ab 0“ lässt links der y-Achse Platz, z. B. für einen Einheitskreis. "
             "Weitere Zahlen mit Semikolon trennen: pi/4; 3pi/4."))
         self.aussen.addWidget(erweitert)
+
+    def _masse_zeigen(self) -> None:
+        try:
+            b, h = self.d.masse_cm()
+        except Exception:  # z. B. gerade ungültige Eingabe
+            return
+        self.masse.setText(f"Aktuelle Bildgröße: {zahl_text(round(b, 1))} × {zahl_text(round(h, 1))} cm")
+
+    def _einpassen(self) -> None:
+        self.d.einpassen(self.passen_b.value(), self.passen_h.value())
+        for feld, achse in self.cm_felder:
+            feld.blockSignals(True)
+            feld.setValue(achse.cm_pro_schritt)
+            feld.blockSignals(False)
+        self.geaendert.emit()
 
     def aktualisieren(self) -> None:
         """Felder nach Zoomen/Verschieben mit der Maus auf den neuen Stand bringen."""
@@ -356,7 +389,8 @@ class FunktionFormular(Formular):
         self.beschriftung = QLineEdit(f.beschriftung or "")
         self.beschriftung.setPlaceholderText("keine, z. B. $K_f$")
         self.beschriftung.textEdited.connect(lambda t: self._setze(f, "beschriftung", t or None))
-        self.kf_knopf = QPushButton(f"K_{f.id}")
+        self.kf_knopf = QPushButton()
+        self._kf_bild(f.id)
         self.kf_knopf.setToolTip("Beschriftung K mit dem Namen der Funktion als Index")
         self.kf_knopf.clicked.connect(self._kf)
         beschriftung.addWidget(self.beschriftung)
@@ -422,7 +456,7 @@ class FunktionFormular(Formular):
                         if andere.id == gross_alt and gross_neu and gross_neu not in belegt:
                             andere.id = gross_neu
             self.term_label.setText(f"{text}(x) =")
-            self.kf_knopf.setText(f"K_{text}")
+            self._kf_bild(text)
             self._setze(self.f, "id", text)
             self._name_info()
 
@@ -445,6 +479,18 @@ class FunktionFormular(Formular):
             gross = n[0].upper() + n[1:]
             menue.addAction(f"Stammfunktion {gross}(x)  (C = 0)",
                             lambda: self.neue_funktion.emit(gross, f"{gross}(x)"))
+
+    def _kf_bild(self, name: str) -> None:
+        """Knopf zeigt K mit tiefgestelltem Funktionsnamen als Formel."""
+        index = name if len(name) == 1 else rf"\mathrm{{{name}}}"
+        try:
+            bild = formel_bild(f"$K_{{{index}}}$", self.palette().color(QPalette.ColorRole.ButtonText).name(),
+                               self.devicePixelRatioF())
+            self.kf_knopf.setIcon(QIcon(bild))
+            self.kf_knopf.setIconSize(bild.size() / bild.devicePixelRatio())
+            self.kf_knopf.setText("")
+        except ValueError:
+            self.kf_knopf.setText(f"K_{name}")
 
     def _kf(self) -> None:
         text = f"$K_{{{self.f.id}}}$" if len(self.f.id) > 1 else f"$K_{self.f.id}$"
@@ -1067,11 +1113,6 @@ class FlaecheFormular(Formular):
         self.form.addRow("", knopf)
         self.meldung = FehlerZeile()
         self.form.addRow(self.meldung)
-        self.formel = QLabel()
-        self.formel.setToolTip("Das Integral zu dieser Fläche (Flächeninhalt: Teile unter der x-Achse positiv)")
-        self.form.addRow("Integral", self.formel)
-        self.geaendert.connect(self._formel_zeigen)
-        self._formel_zeigen()
 
         zeile = QHBoxLayout()
         art = QComboBox()
@@ -1116,17 +1157,6 @@ class FlaecheFormular(Formular):
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))
         self.ende()
-
-    def _formel_zeigen(self) -> None:
-        """Integral als Formelbild (mathtext) plus Flächeninhalt anzeigen."""
-        try:
-            formel = self.d.integral_text(self.fl)
-            inhalt = zahl_text(round(self.d.flaecheninhalt(self.fl), 2)).replace(",", "{,}")
-            self.formel.setPixmap(formel_bild(formel[:-1] + rf"\quad A \approx {inhalt}$",
-                                              self.palette().color(QPalette.WindowText).name(),
-                                              self.devicePixelRatioF()))
-        except Exception:  # z. B. Funktion gerade ungültig
-            self.formel.setText("–")
 
     def _schnittstellen(self) -> None:
         d, fl = self.d, self.fl

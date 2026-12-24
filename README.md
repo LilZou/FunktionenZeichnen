@@ -48,13 +48,15 @@ In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sic
 **Autofokus:** Bei der ersten Funktion eines neuen Diagramms passt sich der Bereich nach einer
 kurzen Tipp-Pause automatisch an, falls sie sonst kaum zu sehen wäre (z. B. `0,001x^4 - 10`).
 Liegt eine weitere Funktion außerhalb, erscheint unter der Vorschau ein Hinweis mit
-„Bereich anpassen“. **Alles zeigen** (Strg+Umschalt+A) passt den Bereich an alle sichtbaren
+„Bereich anpassen“. **Auto-Zoom** (Strg+Umschalt+A) passt den Bereich an alle sichtbaren
 Funktionen an. Das Untergitter bleibt dabei quadratisch (gleich viele Unterteilungen auf beiden
 Achsen). Gesucht werden Nullstellen, Extrem- und Wendestellen, Polstellen und Ränder der
 Definitionsmenge (`src/funktionen_zeichnen/autofokus.py`). Strg+Z nimmt jede Anpassung zurück.
 
-Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Unter **Erweitert** beim
-Koordinatensystem: Einteilung in Vielfachen von π, Skala nur in einem Teilbereich
+Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Das Häkchen **π** neben x bzw. y teilt
+die Achse in Vielfachen von π ein. Unter **Erweitert** beim Koordinatensystem: **Bild höchstens
+… × … cm → einpassen** wählt den Maßstab so, dass das Bild in den Platz auf dem Arbeitsblatt passt
+(Gitter bleibt quadratisch; die aktuelle Bildgröße steht darunter), Skala nur in einem Teilbereich
 (z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`.
 
 **Einheitskreis neben dem Sinusgraphen:** „+ Element → Einheitskreis links der y-Achse“. Der Kreis
@@ -69,7 +71,7 @@ die x-Achse (siehe `beispiele/einheitskreis.py`).
 | Strg+F / Strg+P | neue Funktion / neuer Punkt |
 | Entf | gewählte Ebene entfernen (in der Ebenenliste) |
 | Strg+0 | Bereich auf −5 … 5 zurücksetzen |
-| Strg+Umschalt+A | Alles zeigen (Autofokus) |
+| Strg+Umschalt+A | Auto-Zoom (Autofokus) |
 | Strg+N / Strg+O / Strg+S / Strg+Umschalt+S | Neu / Öffnen / Speichern / Speichern unter |
 | Strg+E / Strg+Umschalt+C | Exportieren / Kopieren |
 

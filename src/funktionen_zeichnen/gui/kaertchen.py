@@ -61,6 +61,7 @@ class Kaertchen(QFrame):
     def __init__(self, element, text: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.element = element
+        self.formel_quelle = None  # Funktion → mathtext-Formel für die Anzeige (z. B. das Integral einer Fläche)
         self.setObjectName("kaertchen")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._ausgewaehlt = False
@@ -130,9 +131,16 @@ class Kaertchen(QFrame):
         if self.bearbeitet():
             return
         bild = None
+        formel = None
         if isinstance(self.element, Funktion):
             formel = funktions_formel(self.element)
-            bild = self._bild(formel) if formel else None
+        elif self.formel_quelle is not None:
+            try:
+                formel = self.formel_quelle()
+            except Exception:  # z. B. Funktion gerade ungültig: dann der Text
+                formel = None
+        if formel:
+            bild = self._bild(formel)
         if bild is not None:
             self.anzeige.setPixmap(bild)
         else:

@@ -6,8 +6,10 @@ import math
 import re
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
+    QSplitter,
+    QSplitterHandle,
     QColorDialog,
     QDoubleSpinBox,
     QFormLayout,
@@ -237,3 +239,42 @@ def hinweis(text: str) -> QLabel:
     label.setWordWrap(True)
     label.setStyleSheet("color: #666; font-size: 9pt;")
     return label
+
+
+class _Griff(QSplitterHandle):
+    """Trennleiste mit sichtbarem Griff (Windows zeichnet von sich aus keinen)."""
+
+    def paintEvent(self, event):  # noqa: N802
+        from PySide6.QtGui import QPainter
+        maler = QPainter(self)
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        maler.setPen(Qt.PenStyle.NoPen)
+        farbe = self.palette().color(QPalette.ColorRole.Mid)
+        if self.underMouse():
+            farbe = self.palette().color(QPalette.ColorRole.Highlight)
+        maler.setBrush(farbe)
+        r = self.rect()
+        if self.orientation() == Qt.Orientation.Vertical:  # waagrechte Leiste zwischen oben und unten
+            maler.drawRoundedRect(r.center().x() - 24, r.center().y() - 2, 48, 4, 2, 2)
+        else:
+            maler.drawRoundedRect(r.center().x() - 2, r.center().y() - 24, 4, 48, 2, 2)
+
+    def enterEvent(self, event):  # noqa: N802
+        self.update()
+
+    def leaveEvent(self, event):  # noqa: N802
+        self.update()
+
+
+class GriffSplitter(QSplitter):
+    """QSplitter mit gut sichtbarem Griff; Bereiche lassen sich nicht ganz wegschieben."""
+
+    def __init__(self, richtung=Qt.Orientation.Horizontal, parent=None):
+        super().__init__(richtung, parent)
+        self.setHandleWidth(12)
+        self.setChildrenCollapsible(False)  # sonst verschwindet z. B. die linke Seite ohne Spur
+
+    def createHandle(self):  # noqa: N802
+        griff = _Griff(self.orientation(), self)
+        griff.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        return griff

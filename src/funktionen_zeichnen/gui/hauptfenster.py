@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
     QToolBar,
     QToolButton,
@@ -34,8 +35,9 @@ from PySide6.QtWidgets import (
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
 from ..diagramm import (Achse, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
-                        _gerade_m_b, flaechen_text)
+                        _gerade_m_b, flaechen_text, zahl_text)
 from ..term import bezug_muster
+from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
 from .kaertchen import Kaertchen, KaertchenListe
 from .vorschau import Vorschau, pruefe_groesse
@@ -156,17 +158,21 @@ class Hauptfenster(QMainWindow):
         ebenen = QWidget()
         ebenen_layout = QVBoxLayout(ebenen)
         ebenen_layout.setContentsMargins(0, 0, 0, 0)
-        titel = QLabel("<b>Ebenen</b> (oben = vorne; Doppelklick auf eine Funktion: Term bearbeiten)")
-        titel.setWordWrap(True)  # darf umbrechen – sonst bestimmt er die Mindestbreite der linken Seite
-        titel.setToolTip("Kärtchen am Griff ⋮⋮ ziehen, um die Reihenfolge zu ändern")
+        titel = QLabel("<b>Ebenen</b> (oben = vorne)")
+        # kurz und ohne Einfluss auf die Mindestbreite der linken Seite (unter Windows brach der lange
+        # Text nicht um)
+        titel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        titel.setToolTip("Kärtchen am Griff ⋮⋮ ziehen, um die Reihenfolge zu ändern.\n"
+                         "Doppelklick auf eine Funktion: Term bearbeiten.")
         ebenen_layout.addWidget(titel)
         ebenen_layout.addWidget(self.liste)
         ebenen_layout.addLayout(knoepfe)
+        ebenen_layout.addSpacing(4)  # etwas Luft zwischen den Knöpfen und dem Griff darunter
 
         self.eigenschaften = QScrollArea()
         self.eigenschaften.setWidgetResizable(True)
 
-        unten = QSplitter(Qt.Orientation.Vertical)
+        unten = GriffSplitter(Qt.Orientation.Vertical)
         unten.addWidget(ebenen)
         unten.addWidget(self.eigenschaften)
         unten.setSizes([300, 330])
@@ -180,7 +186,7 @@ class Hauptfenster(QMainWindow):
         self.vorschau.bereich_geaendert.connect(self._bereich_per_maus)
         self.vorschau.hinweis_knopf.connect(self.alles_zeigen)
         self.vorschau.hinweis_weg.connect(self._hinweis_verwerfen)
-        haupt = QSplitter()
+        haupt = GriffSplitter()
         haupt.addWidget(links)
         haupt.addWidget(self.vorschau)
         haupt.setStretchFactor(1, 1)
@@ -209,7 +215,7 @@ class Hauptfenster(QMainWindow):
             ("Rückgängig", QKeySequence.StandardKey.Undo, self.rueckgaengig),
             ("Wiederholen", QKeySequence.StandardKey.Redo, self.wiederholen),
             None,
-            ("Alles zeigen", QKeySequence("Ctrl+Shift+A"), self.alles_zeigen),
+            ("Auto-Zoom", QKeySequence("Ctrl+Shift+A"), self.alles_zeigen),
         ]
         for eintrag in aktionen:
             if eintrag is None:
@@ -274,6 +280,9 @@ class Hauptfenster(QMainWindow):
 
     def _kaertchen_anlegen(self, item: QListWidgetItem, e) -> None:
         karte = Kaertchen(e, anzeige_name(e))
+        if isinstance(e, Flaeche):
+            karte.formel_quelle = lambda fl=e: self._flaechen_formel(fl)
+            karte.setToolTip("Fläche – darunter der Flächeninhalt (Teile unter der x-Achse zählen positiv)")
         karte.aktualisieren(anzeige_name(e), self.d.ist_sichtbar(e))
         karte.haken.connect(lambda an, it=item: it.setCheckState(
             Qt.CheckState.Checked if an else Qt.CheckState.Unchecked))
@@ -281,6 +290,11 @@ class Hauptfenster(QMainWindow):
             karte.term_geaendert.connect(lambda text, k=karte: self._term_im_kaertchen(k, text))
             karte.fertig.connect(lambda k=karte: self._term_fertig(k))
         self.liste.kaertchen_setzen(item, karte)
+
+    def _flaechen_formel(self, fl) -> str:
+        """Integral der Fläche mit Flächeninhalt – für das Kärtchen."""
+        inhalt = zahl_text(round(self.d.flaecheninhalt(fl), 2)).replace(",", "{,}")
+        return self.d.integral_text(fl)[:-1] + rf"\quad A \approx {inhalt}$"
 
     def _formular_fuer_funktion(self, f):
         """Das Eigenschaften-Formular dieser Funktion (vorher auswählen, falls nötig)."""
