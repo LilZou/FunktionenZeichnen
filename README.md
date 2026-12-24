@@ -172,7 +172,7 @@ Name (z. B. eine Gewinnfunktion G ohne g). Wo es keine geschlossene Stammfunktio
 **Flächen (Integrale):** „+ Element → Fläche (Integral)“ färbt die Fläche zwischen einer Funktion
 und der x-Achse oder zwischen zwei Funktionen. „Grenzen an die Schnittstellen setzen“ sucht die
 Schnittpunkte im Bild. Beschriftung wahlweise mit dem Flächeninhalt (A ≈ …), dem Integral mit
-Grenzen oder eigenem Text; Schraffur für den Schwarz-Weiß-Druck.
+Grenzen oder eigenem Text; Schraffur für den Schwarz-Weiß-Druck (unter „Erweitert“ auch andersherum, falls sie parallel zur Kurve läuft).
 In Python: `d.flaeche(f, -2, 2)`, `d.flaeche(f, -2, 1, unten=g, beschriftung="integral")`.
 
 Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), der in der Ebenenliste

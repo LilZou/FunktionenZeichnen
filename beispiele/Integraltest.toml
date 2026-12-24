@@ -1,0 +1,34 @@
+# Diagramm für funktionen-zeichnen
+version = 1
+ebenen = ["gitter", "flaeche1", "achsen", "zahlen", "achsentitel", "f"]
+
+[x_achse]
+start = -5
+ende = 5
+schritt = 1
+beschriftung = "$x$"
+subschritt = 0.5
+
+[y_achse]
+start = -5
+ende = 5
+schritt = 1
+beschriftung = "$y$"
+subschritt = 0.5
+
+[[funktion]]
+id = "f"
+term = "x"
+farbe = "#1f4e9c"
+
+[[flaeche]]
+id = "flaeche1"
+oben = "f"
+von = -2
+bis = 4
+schraffur = true
+schraffur_umgekehrt = true
+beschriftung = "integral"
+beschriftung_versatz = [7.5, 0]
+beschriftung_groesse_pt = 14
+beschriftung_hintergrund = true

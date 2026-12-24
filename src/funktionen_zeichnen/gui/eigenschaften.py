@@ -725,13 +725,15 @@ def platz_fuer_kreis(d: Diagramm, k: Kreis) -> None:
 
 
 def formel_bild(formel: str, farbe: str, faktor: float = 1.0) -> QPixmap:
-    """mathtext-Formel als Bild für ein QLabel."""
+    """mathtext-Formel als Bild mit durchsichtigem Hintergrund für ein QLabel."""
     import io
 
-    from matplotlib import mathtext
-    puffer = io.BytesIO()
+    from matplotlib.figure import Figure
     with matplotlib.rc_context({"mathtext.fontset": "stix", "font.size": 12}):
-        mathtext.math_to_image(formel, puffer, dpi=96 * faktor, format="png", color=farbe)
+        fig = Figure(figsize=(0.01, 0.01))
+        fig.text(0, 0, formel, color=farbe)
+        puffer = io.BytesIO()
+        fig.savefig(puffer, format="png", dpi=96 * faktor, transparent=True, bbox_inches="tight", pad_inches=0.02)
     bild = QPixmap()
     bild.loadFromData(puffer.getvalue(), "PNG")
     bild.setDevicePixelRatio(faktor)
@@ -1107,6 +1109,7 @@ class FlaecheFormular(Formular):
         deckkraft = Zahl(fl.deckkraft * 100, minimum=0, maximum=100, schritt=5, dezimalen=0, einheit="%")
         deckkraft.valueChanged.connect(lambda w: self._setze(fl, "deckkraft", w / 100))
         erweitert.form.addRow("Deckkraft", deckkraft)
+        self.schalter(fl, "schraffur_umgekehrt", "Schraffur andersherum (\\\\\\ statt ///)", form=erweitert.form)
         beschriftung_feinjustage(self, fl, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Der Flächeninhalt zählt Teile unterhalb der x-Achse positiv."))

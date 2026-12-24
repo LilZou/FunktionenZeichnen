@@ -82,3 +82,16 @@ def test_steigungsdreieck_abgeschnitten_und_gerundet():
     assert d.delta_text(d.y, 2.5) == d.zahl_beschriftung(d.y, 2.5)
     d2 = Diagramm(x=Achse(0, 2 * math.pi, schritt=math.pi / 3, pi_einheit=True))
     assert "pi" in d2.delta_text(d2.y, math.pi / 3, d2.x)
+
+
+def test_deckkraft_anzeige_und_schraffur_richtung():
+    from funktionen_zeichnen.gui.eingaben import zahl_anzeigen
+    assert [zahl_anzeigen(w, 0) for w in (10, 20, 100, 5)] == ["10", "20", "100", "5"]
+    assert zahl_anzeigen(2.50) == "2,5"
+    d = Diagramm()
+    assert d.achsen.zahlen_hintergrund is False
+    f = d.funktion("x", id="f")
+    d.flaeche(f, 0, 4, schraffur=True, schraffur_umgekehrt=True)
+    neu = aus_dict(tomllib.loads(toml_text(d)))
+    assert neu.flaechen[0].schraffur_umgekehrt is True
+    neu.bild_bytes("png", dpi=30)

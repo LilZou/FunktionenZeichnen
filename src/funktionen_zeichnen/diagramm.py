@@ -75,7 +75,7 @@ class AchsenStil:
     schriftgroesse_pt: float = 11  # Zahlen an den Achsen
     titel_schriftgroesse_pt: float = 14  # Achsenbeschriftungen wie x, y, „t in s“
     null_beschriften: bool = True  # eine „0“ unten links am Ursprung
-    zahlen_hintergrund: bool = True  # Zahlen weiß hinterlegen, damit Gitter/Graph sie nicht stören
+    zahlen_hintergrund: bool = False  # Zahlen weiß hinterlegen (sieht über Flächen oft merkwürdig aus)
 
 
 @dataclass
@@ -237,6 +237,7 @@ class Flaeche:
     farbe: str | None = None  # None: Farbe der Funktion `oben`
     deckkraft: float = 0.25
     schraffur: bool = False  # zusätzlich schraffieren (gut für Schwarz-Weiß-Druck)
+    schraffur_umgekehrt: bool = False  # Schraffur \\\ statt ///
     # Beschriftung: "" keine, "inhalt" A = 4,5, "integral" ∫ f(x) dx mit Grenzen, sonst eigener Text
     beschriftung: str = ""
     beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
@@ -1013,7 +1014,7 @@ class Diagramm:
                         alpha=fl.deckkraft, linewidth=0, zorder=z, clip_on=False)
         if fl.schraffur:
             ax.fill_between(xs, y1, y2, where=np.isfinite(y1) & np.isfinite(y2), facecolor="none",
-                            edgecolor=farbe, hatch="///", linewidth=0, zorder=z + 1, clip_on=False)
+                            edgecolor=farbe, hatch="\\\\\\" if fl.schraffur_umgekehrt else "///", linewidth=0, zorder=z + 1, clip_on=False)
         text = self.flaechen_beschriftung(fl)
         if text:
             gewicht = np.nan_to_num(np.abs(y1 - y2))

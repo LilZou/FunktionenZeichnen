@@ -35,7 +35,9 @@ def fehler_textstil() -> str:
 
 
 def zahl_anzeigen(wert: float, dezimalen: int = 4) -> str:
-    text = f"{wert:.{dezimalen}f}".rstrip("0").rstrip(".")
+    text = f"{wert:.{dezimalen}f}"
+    if "." in text:  # nur Nachkommanullen weg – sonst würde aus 10 eine 1
+        text = text.rstrip("0").rstrip(".")
     return "0" if text in ("-0", "") else text.replace(".", ",")
 
 
