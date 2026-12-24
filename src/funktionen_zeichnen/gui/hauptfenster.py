@@ -156,8 +156,10 @@ class Hauptfenster(QMainWindow):
         ebenen = QWidget()
         ebenen_layout = QVBoxLayout(ebenen)
         ebenen_layout.setContentsMargins(0, 0, 0, 0)
-        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne, ziehen zum Umsortieren; "
-                                       "Doppelklick auf eine Funktion: Term bearbeiten)"))
+        titel = QLabel("<b>Ebenen</b> (oben = vorne; Doppelklick auf eine Funktion: Term bearbeiten)")
+        titel.setWordWrap(True)  # darf umbrechen – sonst bestimmt er die Mindestbreite der linken Seite
+        titel.setToolTip("Kärtchen am Griff ⋮⋮ ziehen, um die Reihenfolge zu ändern")
+        ebenen_layout.addWidget(titel)
         ebenen_layout.addWidget(self.liste)
         ebenen_layout.addLayout(knoepfe)
 
