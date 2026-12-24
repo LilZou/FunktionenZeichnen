@@ -175,11 +175,14 @@ class Winkel:
     punkt2: tuple[float, float] | None = None
     # art "steigung": Schnittwinkel von geraden[0] mit der x-Achse
     # art "schnitt": spitzer Schnittwinkel von geraden[0] und geraden[1]
+    # (bei "steigung" und "schnitt" wählt `variante` einen der vier Winkel am Schnittpunkt:
+    #  0 der spitze Schnittwinkel, 1 sein Nebenwinkel, 2 sein Scheitelwinkel, 3 der andere Nebenwinkel)
     # art "kreis": Winkel am Kreismittelpunkt von der positiven x-Richtung bis `kreiswinkel` (in Grad)
     art: Literal["frei", "steigung", "schnitt", "kreis"] = "frei"
     geraden: tuple[Funktion, ...] = ()
     kreis: Kreis | None = None
     kreiswinkel: float = 60.0
+    variante: int = 0
     beschriftung: str | None = r"$\alpha$"
     radius_mm: float = 9.0
     farbe: str = "black"
@@ -719,9 +722,7 @@ class Diagramm:
             m, b = _gerade_m_b(w.geraden[0], self.termkontext())
             if abs(m) < 1e-12:
                 raise ValueError("Die Gerade ist parallel zur x-Achse")
-            x0 = -b / m
-            nach_oben = (x0 + 1, m) if m > 0 else (x0 - 1, -m)
-            return (x0, 0.0), (x0 + 1, 0.0), nach_oben
+            return self._vier_winkel(w, (-b / m, 0.0), (1.0, 0.0), (1.0, m))
         if w.art == "schnitt":
             m1, b1 = _gerade_m_b(w.geraden[0], self.termkontext())
             m2, b2 = _gerade_m_b(w.geraden[1], self.termkontext())
@@ -729,11 +730,19 @@ class Diagramm:
                 raise ValueError("Die Geraden sind parallel")
             xs = (b2 - b1) / (m1 - m2)
             ys = m1 * xs + b1
-            r1 = np.array([1.0, m1]) * [self._mm_pro_x(), self._mm_pro_y()]
-            r2 = np.array([1.0, m2]) * [self._mm_pro_x(), self._mm_pro_y()]
-            vz = 1 if r1 @ r2 > 0 else -1  # Richtung so wählen, dass der Winkel spitz ist (auf dem Papier)
-            return (xs, ys), (xs + 1, ys + m1), (xs + vz, ys + vz * m2)
+            return self._vier_winkel(w, (xs, ys), (1.0, m1), (1.0, m2))
         raise ValueError(f"Unbekannte Winkel-Art {w.art!r}")
+
+    def _vier_winkel(self, w: Winkel, scheitel, u, v) -> tuple[tuple, tuple, tuple]:
+        """Einer der vier Winkel zwischen zwei Richtungen u, v: zuerst der spitze (auf dem Papier
+        gemessen), dann je nach `w.variante` Nebenwinkel (1, 3) oder Scheitelwinkel (2)."""
+        u, v = np.array(u, dtype=float), np.array(v, dtype=float)
+        massstab = np.array([self._mm_pro_x(), self._mm_pro_y()])
+        if (u * massstab) @ (v * massstab) < 0:
+            v = -v  # so ist der Winkel zwischen u und v spitz
+        su, sv = {0: (1, 1), 1: (-1, 1), 2: (-1, -1), 3: (1, -1)}[w.variante % 4]
+        sx, sy = scheitel
+        return ((sx, sy), (sx + su * u[0], sy + su * u[1]), (sx + sv * v[0], sy + sv * v[1]))
 
     # ------------------------------------------------------------------ Kreis und Strecke
 

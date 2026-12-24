@@ -687,6 +687,18 @@ class WinkelFormular(Formular):
                 feld.setCurrentIndex(next(i for i, f in enumerate(d.funktionen) if f is w.geraden[nummer]))
                 feld.currentIndexChanged.connect(lambda i, n=nummer, c=feld: self._gerade(n, c))
                 self.form.addRow("Gerade" if w.art == "steigung" else f"{nummer + 1}. Gerade", feld)
+            wahl = QHBoxLayout()
+            for text, xor, tipp in (("Nebenwinkel", 1, "zum benachbarten Winkel (ergänzt sich zu 180°)"),
+                                    ("Scheitelwinkel", 2, "zum gegenüberliegenden Winkel (gleich groß)")):
+                knopf = QPushButton(text)
+                knopf.setToolTip(tipp)
+                knopf.clicked.connect(lambda _=False, x=xor: self._setze(w, "variante", (w.variante ^ x) % 4))
+                wahl.addWidget(knopf)
+            self.zurueck = QPushButton("Schnittwinkel")
+            self.zurueck.setToolTip("zurück zum spitzen Schnittwinkel")
+            self.zurueck.clicked.connect(lambda: self._setze(w, "variante", 0))
+            wahl.addWidget(self.zurueck)
+            self.form.addRow("anderer Winkel", wahl)
         elif w.art == "kreis":
             self.form.addRow("Kreis", kreis_auswahl(d, w.kreis, lambda k: self._pruefen_und_setzen("kreis", k)))
             self.zahl(w, "kreiswinkel", "Größe", minimum=-360, maximum=360, schritt=15, dezimalen=2, einheit="°")

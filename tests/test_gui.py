@@ -617,3 +617,25 @@ def test_pi_ausschalten_gibt_ganze_zahlen(fenster):
     pi.setChecked(False)
     x = fenster.d.x
     assert x.schritt == 1 and x.start == int(x.start) and x.ende == int(x.ende)
+
+
+def test_schnittwinkel_spitz_und_vier_varianten():
+    import math
+
+    import numpy as np
+
+    from funktionen_zeichnen import Achse, Diagramm
+    d = Diagramm(x=Achse(-3, 3), y=Achse(-3, 3))
+    f = d.funktion("-x+1")
+    w = d.steigungswinkel(f)
+
+    def grad():
+        s, p1, p2 = (np.array(p) for p in d.winkel_geometrie(w))
+        a, b = p1 - s, p2 - s
+        return round(math.degrees(math.acos(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))))
+
+    ergebnisse = []
+    for v in range(4):
+        w.variante = v
+        ergebnisse.append(grad())
+    assert ergebnisse == [45, 135, 45, 135]  # zuerst der spitze Schnittwinkel
