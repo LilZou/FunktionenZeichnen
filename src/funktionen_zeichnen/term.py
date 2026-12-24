@@ -69,6 +69,14 @@ def _pruefen_und_umwandeln(text: str, eigene_namen: frozenset[str] = frozenset()
     if not _ERLAUBTE_ZEICHEN.fullmatch(text):
         falsch = sorted(set(re.sub(r"[0-9A-Za-z\s+\-*/^().,;]", "", text)))
         raise ValueError(f"Nicht erlaubte Zeichen im Term: {' '.join(falsch)}")
+    tiefe = 0
+    for zeichen in text:
+        tiefe += {"(": 1, ")": -1}.get(zeichen, 0)
+        if tiefe < 0:
+            raise ValueError("Zu viele schließende Klammern )")
+    if tiefe:
+        raise ValueError("Es fehlt eine schließende Klammer )" if tiefe == 1
+                         else f"Es fehlen {tiefe} schließende Klammern )")
     for treffer in re.finditer(r"[A-Za-z][A-Za-z0-9_]*", text):
         name = treffer.group()
         if name in eigene_namen:

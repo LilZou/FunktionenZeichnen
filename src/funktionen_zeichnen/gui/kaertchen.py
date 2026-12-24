@@ -1,0 +1,276 @@
+"""Ebenen als verschiebbare Kärtchen (wie bei einer Anordnungsfrage in Moodle).
+
+Jedes Kärtchen zeigt einen Griff zum Ziehen, die Farbe des Elements, ein Häkchen für die
+Sichtbarkeit und den Inhalt – bei Funktionen die Gleichung als echte Formel. Ein Doppelklick auf eine
+Funktion öffnet die Eingabe (wie in der Algebra-Ansicht von GeoGebra); beim Tippen erscheint darunter
+gleich die Formel. Enter oder ein Klick daneben übernimmt, Esc bricht ab.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QPalette, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..diagramm import Flaeche, Funktion, Steigungsdreieck
+from .formel import formel_png, term_latex
+
+_SYMBOL = {"gitter": "#", "achsen": "┼", "zahlen": "123", "achsentitel": "xy"}
+
+
+def element_farbe(e) -> str | None:
+    if isinstance(e, str):
+        return None
+    farbe = getattr(e, "farbe", None)
+    if farbe is None and isinstance(e, Flaeche) and e.oben is not None:
+        farbe = e.oben.farbe
+    if farbe is None and isinstance(e, Steigungsdreieck):
+        farbe = e.funktion.farbe
+    return farbe
+
+
+def funktions_formel(f: Funktion) -> str | None:
+    """f(x) = … als mathtext (mit $), None wenn der Term nicht darstellbar ist."""
+    if not isinstance(f.term, str):
+        return None
+    name = f.id if len(f.id) == 1 else rf"\mathrm{{{f.id}}}"
+    if f.id[0].isupper() and f.term.replace(" ", "") == f"{f.id}(x)":  # Stammfunktion F von f
+        klein = f.id[0].lower() + f.id[1:]
+        klein = klein if len(klein) == 1 else rf"\mathrm{{{klein}}}"
+        return rf"${name}(x) = \int {klein}(x)\,dx$"
+    latex = term_latex(f.term)
+    return None if latex is None else f"${name}(x) = {latex}$"
+
+
+class Kaertchen(QFrame):
+    haken = Signal(bool)          # Sichtbarkeit umgeschaltet
+    term_geaendert = Signal(str)  # beim Tippen in der Funktionseingabe
+    fertig = Signal()             # Eingabe beendet
+
+    def __init__(self, element, text: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.element = element
+        self.setObjectName("kaertchen")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._ausgewaehlt = False
+        self._fehler = False
+        self._vorher = ""
+
+        zeile = QHBoxLayout(self)
+        zeile.setContentsMargins(4, 3, 8, 3)
+        zeile.setSpacing(6)
+        griff = QLabel("⋮⋮")
+        griff.setObjectName("griff")
+        griff.setToolTip("Ziehen zum Umsortieren (oben = vorne)")
+        zeile.addWidget(griff)
+        self.streifen = QFrame()
+        self.streifen.setFixedWidth(5)
+        zeile.addWidget(self.streifen)
+        self.haekchen = QCheckBox()
+        self.haekchen.setToolTip("Häkchen entfernen: wird nicht gezeichnet, bleibt aber erhalten")
+        self.haekchen.toggled.connect(self.haken)
+        zeile.addWidget(self.haekchen)
+
+        inhalt = QVBoxLayout()
+        inhalt.setSpacing(2)
+        self.anzeige = QLabel()
+        self.anzeige.setTextFormat(Qt.TextFormat.PlainText)
+        inhalt.addWidget(self.anzeige)
+        self.eingabe = QLineEdit()
+        self.eingabe.setPlaceholderText("Term, z. B. 0,5x^2 - 2 oder sqrt(x)")
+        self.eingabe.hide()
+        self.eingabe.textEdited.connect(self._getippt)
+        self.eingabe.returnPressed.connect(self.beenden)
+        self.eingabe.installEventFilter(self)
+        inhalt.addWidget(self.eingabe)
+        self.vorschau = QLabel()
+        self.vorschau.hide()
+        inhalt.addWidget(self.vorschau)
+        zeile.addLayout(inhalt, 1)
+        if isinstance(element, Funktion):
+            self.setToolTip("Doppelklick: Term bearbeiten")
+        self.aktualisieren(text, True)
+
+    # ------------------------------------------------------------------ Anzeige
+
+    def _textfarbe(self, grau: bool = False) -> str:
+        rolle = QPalette.ColorRole.PlaceholderText if grau else QPalette.ColorRole.Text
+        return self.palette().color(rolle).name()
+
+    def _bild(self, formel: str, groesse: float = 12) -> QPixmap | None:
+        faktor = self.devicePixelRatioF() or 1.0
+        try:
+            daten = formel_png(formel, self._textfarbe(), 96 * faktor, groesse)
+        except ValueError:  # mathtext kennt etwas nicht
+            return None
+        bild = QPixmap()
+        bild.loadFromData(daten, "PNG")
+        bild.setDevicePixelRatio(faktor)
+        return bild
+
+    def aktualisieren(self, text: str, sichtbar: bool) -> None:
+        """Inhalt und Häkchen neu setzen (nicht während der Eingabe)."""
+        self.haekchen.blockSignals(True)
+        self.haekchen.setChecked(sichtbar)
+        self.haekchen.blockSignals(False)
+        farbe = element_farbe(self.element)
+        self.streifen.setStyleSheet(f"background: {farbe}; border-radius: 2px;" if farbe
+                                    else "background: transparent;")
+        if self.bearbeitet():
+            return
+        bild = None
+        if isinstance(self.element, Funktion):
+            formel = funktions_formel(self.element)
+            bild = self._bild(formel) if formel else None
+        if bild is not None:
+            self.anzeige.setPixmap(bild)
+        else:
+            self.anzeige.setText(text)
+        fest = isinstance(self.element, str)
+        grau = fest or not sichtbar
+        self.anzeige.setStyleSheet(f"color: {self._textfarbe(grau)};" + (" font-style: italic;" if fest else ""))
+        self.anzeige.setEnabled(sichtbar or fest)
+
+    def setze_ausgewaehlt(self, an: bool) -> None:
+        self._ausgewaehlt = an
+        self._stil()
+
+    def _stil(self) -> None:
+        pal = self.palette()
+        hervor = pal.color(QPalette.ColorRole.Highlight).name()
+        rahmen = "#e5534b" if self._fehler else (hervor if self._ausgewaehlt else
+                                                  pal.color(QPalette.ColorRole.Mid).name())
+        breite = 2 if (self._ausgewaehlt or self._fehler) else 1
+        hintergrund = pal.color(QPalette.ColorRole.Base).name()
+        self.setStyleSheet(
+            f"#kaertchen {{ background: {hintergrund}; border: {breite}px solid {rahmen}; border-radius: 6px; }}"
+            f"#griff {{ color: {pal.color(QPalette.ColorRole.PlaceholderText).name()}; }}")
+
+    def showEvent(self, event):  # noqa: N802 – Palette steht erst jetzt sicher fest
+        self._stil()
+        super().showEvent(event)
+
+    # ------------------------------------------------------------------ Bearbeiten
+
+    def bearbeitet(self) -> bool:
+        return not self.eingabe.isHidden()
+
+    def bearbeiten(self) -> None:
+        if not isinstance(self.element, Funktion) or not isinstance(self.element.term, str):
+            return
+        self._vorher = self.element.term
+        self.eingabe.setText(self.element.term)
+        self.anzeige.hide()
+        self.eingabe.show()
+        self._vorschau_zeigen(self.element.term)
+        self.vorschau.show()
+        self.eingabe.setFocus()
+        self.eingabe.selectAll()
+        self._groesse_melden()
+
+    def _getippt(self, text: str) -> None:
+        self._vorschau_zeigen(text)
+        self.term_geaendert.emit(text)
+
+    def _vorschau_zeigen(self, text: str) -> None:
+        latex = term_latex(text) if text.strip() else None
+        bild = self._bild(f"${latex}$", 11) if latex else None
+        self.vorschau.clear()
+        if bild is not None:
+            self.vorschau.setPixmap(bild)
+
+    def fehler_zeigen(self, meldung: str | None) -> None:
+        self._fehler = bool(meldung)
+        self.eingabe.setToolTip(meldung or "")
+        if meldung:  # statt der Formel: was nicht stimmt
+            self.vorschau.clear()
+            self.vorschau.setText(meldung)
+            self.vorschau.setWordWrap(True)
+            self.vorschau.setStyleSheet("color: #e5534b;")
+            self._groesse_melden()
+        else:
+            self.vorschau.setStyleSheet("")
+        self._stil()
+
+    def beenden(self) -> None:
+        if not self.bearbeitet():
+            return
+        self.eingabe.hide()
+        self.vorschau.hide()
+        self.anzeige.show()
+        self._fehler = False
+        self._stil()
+        self.fertig.emit()
+        self._groesse_melden()
+
+    def abbrechen(self) -> None:
+        if self.bearbeitet() and self.eingabe.text() != self._vorher:
+            self.eingabe.setText(self._vorher)
+            self.term_geaendert.emit(self._vorher)
+        self.beenden()
+
+    def eventFilter(self, objekt, event):  # noqa: N802
+        if objekt is self.eingabe:
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.abbrechen()
+                return True
+            if event.type() == QEvent.Type.FocusOut:
+                self.beenden()
+        return super().eventFilter(objekt, event)
+
+    def mouseDoubleClickEvent(self, event):  # noqa: N802
+        if isinstance(self.element, Funktion):
+            self.bearbeiten()
+        else:
+            super().mouseDoubleClickEvent(event)
+
+    def _groesse_melden(self) -> None:
+        """Die Liste muss die Zeilenhöhe anpassen (Eingabe + Vorschau sind höher)."""
+        self.adjustSize()
+        eltern = self.parent()
+        while eltern is not None and not hasattr(eltern, "kaertchen_groesse"):
+            eltern = eltern.parent()
+        if eltern is not None:
+            eltern.kaertchen_groesse(self)
+
+
+class KaertchenListe(QListWidget):
+    """QListWidget mit Kärtchen als Einträgen; Ziehen und Auswahl wie gewohnt."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setSpacing(2)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        # Auswahl und Häkchen der Einträge selbst nicht malen – das machen die Kärtchen
+        self.setStyleSheet("QListWidget { background: palette(window); }"
+                           "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover "
+                           "{ background: transparent; border: none; color: transparent; }"
+                           "QListWidget::indicator { width: 0px; height: 0px; }")
+
+    def kaertchen(self, zeile: int) -> Kaertchen | None:
+        item = self.item(zeile)
+        widget = self.itemWidget(item) if item is not None else None
+        return widget if isinstance(widget, Kaertchen) else None
+
+    def kaertchen_setzen(self, item: QListWidgetItem, karte: Kaertchen) -> None:
+        self.setItemWidget(item, karte)
+        item.setSizeHint(karte.sizeHint())
+
+    def kaertchen_groesse(self, karte: Kaertchen) -> None:
+        for zeile in range(self.count()):
+            if self.itemWidget(self.item(zeile)) is karte:
+                self.item(zeile).setSizeHint(karte.sizeHint())
+                self.doItemsLayout()
+                return

@@ -327,6 +327,8 @@ class FunktionFormular(Formular):
         term_zeile.addWidget(self.term_label)
         term_zeile.addWidget(self.term)
         self.form.addRow("Term", term_zeile)
+        # der Term wird jetzt im Kärtchen der Ebenenliste eingegeben (Doppelklick) – hier nur noch Fehler
+        self.form.setRowVisible(term_zeile, False)
         self.term_fehler = hinweis("")
         self.term_fehler.setStyleSheet(fehler_textstil())
         self.term_fehler.hide()

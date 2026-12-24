@@ -36,7 +36,8 @@ from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
 from ..diagramm import (Achse, Diagramm, Flaeche, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
                         _gerade_m_b, flaechen_text)
 from ..term import bezug_muster
-from .eigenschaften import KoordinatenFormular, formular_fuer
+from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
+from .kaertchen import Kaertchen, KaertchenListe
 from .vorschau import Vorschau, pruefe_groesse
 
 PROGRAMM = "Funktionen zeichnen"
@@ -103,7 +104,7 @@ class Hauptfenster(QMainWindow):
 
         # linke Seite: Koordinatensystem, Ebenen, Eigenschaften
         self.koordinaten_platz = QVBoxLayout()
-        self.liste = QListWidget()
+        self.liste = KaertchenListe()
         self.liste.currentRowChanged.connect(self._auswahl_geaendert)
         self.liste.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.liste.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -155,7 +156,8 @@ class Hauptfenster(QMainWindow):
         ebenen = QWidget()
         ebenen_layout = QVBoxLayout(ebenen)
         ebenen_layout.setContentsMargins(0, 0, 0, 0)
-        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne, mit der Maus verschiebbar)"))
+        ebenen_layout.addWidget(QLabel("<b>Ebenen</b> (oben = vorne, ziehen zum Umsortieren; "
+                                       "Doppelklick auf eine Funktion: Term bearbeiten)"))
         ebenen_layout.addWidget(self.liste)
         ebenen_layout.addLayout(knoepfe)
 
@@ -165,7 +167,7 @@ class Hauptfenster(QMainWindow):
         unten = QSplitter(Qt.Orientation.Vertical)
         unten.addWidget(ebenen)
         unten.addWidget(self.eigenschaften)
-        unten.setSizes([220, 380])
+        unten.setSizes([300, 330])
 
         links = QWidget()
         links_layout = QVBoxLayout(links)
@@ -260,14 +262,46 @@ class Hauptfenster(QMainWindow):
             sichtbar = self.d.ist_sichtbar(e)
             item.setCheckState(Qt.CheckState.Checked if sichtbar else Qt.CheckState.Unchecked)
             item.setToolTip("Häkchen entfernen: wird nicht gezeichnet, bleibt aber erhalten")
-            if isinstance(e, str) or not sichtbar:
-                item.setForeground(Qt.GlobalColor.darkGray)
             self.liste.addItem(item)
+            self._kaertchen_anlegen(item, e)
             if e is auswahl or (isinstance(auswahl, str) and e == auswahl):
                 zeile_auswahl = zeile
         self.liste.blockSignals(False)
         self.liste.setCurrentRow(zeile_auswahl)
         self._auswahl_geaendert(zeile_auswahl)
+
+    def _kaertchen_anlegen(self, item: QListWidgetItem, e) -> None:
+        karte = Kaertchen(e, anzeige_name(e))
+        karte.aktualisieren(anzeige_name(e), self.d.ist_sichtbar(e))
+        karte.haken.connect(lambda an, it=item: it.setCheckState(
+            Qt.CheckState.Checked if an else Qt.CheckState.Unchecked))
+        if isinstance(e, Funktion):
+            karte.term_geaendert.connect(lambda text, k=karte: self._term_im_kaertchen(k, text))
+            karte.fertig.connect(lambda k=karte: self._term_fertig(k))
+        self.liste.kaertchen_setzen(item, karte)
+
+    def _formular_fuer_funktion(self, f):
+        """Das Eigenschaften-Formular dieser Funktion (vorher auswählen, falls nötig)."""
+        formular = self.eigenschaften.widget()
+        if not (isinstance(formular, FunktionFormular) and formular.f is f):
+            zeile = next(i for i in range(self.liste.count())
+                         if self.liste.item(i).data(Qt.ItemDataRole.UserRole) is f)
+            self.liste.setCurrentRow(zeile)
+            formular = self.eigenschaften.widget()
+        return formular
+
+    def _term_im_kaertchen(self, karte: Kaertchen, text: str) -> None:
+        formular = self._formular_fuer_funktion(karte.element)
+        formular.term.setText(text)
+        formular._term_aendern(text)  # prüft wie bisher und meldet Fehler im Formular
+        karte.fehler_zeigen(formular.term_fehler.text() if formular.term_fehler.isVisibleTo(formular) else None)
+
+    def _term_fertig(self, karte: Kaertchen) -> None:
+        karte.aktualisieren(anzeige_name(karte.element), self.d.ist_sichtbar(karte.element))
+        formular = self.eigenschaften.widget()
+        if isinstance(formular, FunktionFormular) and formular.f is karte.element:
+            formular.term.setText(karte.element.term if isinstance(karte.element.term, str) else "")
+            formular._term_aendern(formular.term.text())  # Fehleranzeige zurücksetzen
 
     def _haekchen_geaendert(self, item: QListWidgetItem) -> None:
         e = item.data(Qt.ItemDataRole.UserRole)
@@ -293,6 +327,10 @@ class Hauptfenster(QMainWindow):
         if hasattr(formular, "neue_funktion"):
             formular.neue_funktion.connect(self._funktion_aus_term)
         self.eigenschaften.setWidget(formular)
+        for i in range(self.liste.count()):
+            karte = self.liste.kaertchen(i)
+            if karte is not None:
+                karte.setze_ausgewaehlt(i == zeile)
         self.knopf_entfernen.setEnabled(not isinstance(e, str))
         self.knopf_hoch.setEnabled(zeile > 0)
         self.knopf_runter.setEnabled(zeile < self.liste.count() - 1)
@@ -308,8 +346,10 @@ class Hauptfenster(QMainWindow):
             item.setText(anzeige_name(e))
             sichtbar = self.d.ist_sichtbar(e)
             item.setCheckState(Qt.CheckState.Checked if sichtbar else Qt.CheckState.Unchecked)
-            if not isinstance(e, str):
-                item.setForeground(self.liste.palette().text() if sichtbar else Qt.GlobalColor.darkGray)
+            karte = self.liste.kaertchen(zeile)
+            if karte is not None:
+                karte.aktualisieren(anzeige_name(e), sichtbar)
+                item.setSizeHint(karte.sizeHint())
         self.liste.blockSignals(False)
         self._markieren(True)
         self.vorschau.zeichnen(self.d)
@@ -448,10 +488,9 @@ class Hauptfenster(QMainWindow):
         f = self.d.funktion("x")
         self._liste_fuellen(auswahl=f)
         self._etwas_geaendert()
-        formular = self.eigenschaften.widget()
-        if hasattr(formular, "term"):
-            formular.term.setFocus()
-            formular.term.selectAll()
+        karte = self.liste.kaertchen(self.liste.currentRow())
+        if karte is not None:  # gleich lostippen können, wie in GeoGebra
+            karte.bearbeiten()
 
     def _funktion_aus_term(self, name: str, term: str) -> None:
         """Neue Funktion aus „Ableitung / Stammfunktion zeichnen“."""

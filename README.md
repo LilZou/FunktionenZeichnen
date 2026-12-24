@@ -34,10 +34,12 @@ Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerd
 .venv/bin/funktionen-zeichnen beispiele/geraden.toml
 ```
 
-Links: Koordinatensystem, Ebenenliste (oben = vorne; mit der Maus ziehen oder ▲ ▼) und die
+Links: Koordinatensystem, Ebenenliste als Kärtchen (oben = vorne; am Griff ⋮⋮ ziehen oder ▲ ▼) und die
 Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. „+ Funktion“ und „+ Element“ (Punkt,
 Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel,
-Einheitskreis, Kreis, Winkel am Kreis, Strecke). **Exportieren** speichert SVG (Standard), PDF oder PNG,
+Einheitskreis, Kreis, Winkel am Kreis, Strecke, Fläche). Funktionen stehen im Kärtchen als echte
+Formel (x², Brüche, Wurzeln); ein Doppelklick öffnet die Eingabe des Terms, darunter erscheint beim
+Tippen gleich die Formel (Enter übernimmt, Esc bricht ab). **Exportieren** speichert SVG (Standard), PDF oder PNG,
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
 
 In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sich an),
