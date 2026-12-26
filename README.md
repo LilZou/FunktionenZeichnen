@@ -58,7 +58,8 @@ Definitionsmenge (`src/funktionen_zeichnen/autofokus.py`). Strg+Z nimmt jede Anp
 Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Das Häkchen **in π** rechts neben x bzw. y teilt
 die Achse in Vielfachen von π ein. Unter **Erweitert** beim Koordinatensystem: **Bild höchstens
 … × … cm → einpassen** wählt den Maßstab so, dass das Bild in den Platz auf dem Arbeitsblatt passt
-(Gitter bleibt quadratisch; die aktuelle Bildgröße steht darunter), Skala nur in einem Teilbereich
+(Gitter bleibt quadratisch, bei zu kleinen Kästchen werden die Schritte größer; die aktuelle Bildgröße
+steht darunter), Skala nur in einem Teilbereich
 (z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`. **Rand des Gitters**: geschlossene
 Linie rundherum oder Linien, die ein halbes Kästchen der Unterteilung hinausragen
 (TOML: `rand = "ueberstehend"` unter `[gitter]`).
@@ -239,3 +240,14 @@ ICNS für macOS).
 bei der gebauten Datei `./funktionen-zeichnen --desktop-eintrag`) legt einen Eintrag im Startmenü mit
 Programmsymbol an. Danach verschwindet auch die harmlose Startmeldung
 „Could not register app ID … App info not found“.
+
+## Lizenz
+
+© 2026 Patrick Hetzel
+
+Dieses Programm ist freie Software: Es darf unter den Bedingungen der **GNU General Public License**,
+Version 3 oder (nach Wahl) jeder späteren Version, weitergegeben und verändert werden. Wer es –
+auch verändert – weitergibt, muss den Quellcode unter derselben Lizenz mitgeben und den Urheber nennen.
+Es wird ohne jede Gewährleistung bereitgestellt. Der vollständige Text steht in [LICENSE](LICENSE).
+
+Verwendete Bausteine: Qt/PySide6 (LGPL), matplotlib, numpy und sympy (jeweils eigene freie Lizenzen).

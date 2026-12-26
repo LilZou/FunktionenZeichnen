@@ -10,6 +10,12 @@ name: Programme bauen
 
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: Für welches System bauen?
+        type: choice
+        options: [alle, windows, linux, macos]
+        default: alle
   push:
     tags: ["v*"]
 
@@ -40,25 +46,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: FunktionenZeichnen-windows
-            modus: --onefile
-            symbol: packaging/symbol.ico
-            ergebnis: dist/FunktionenZeichnen.exe
-          - os: macos-latest
-            name: FunktionenZeichnen-macos
-            modus: --onedir
-            symbol: packaging/symbol.icns
-            ergebnis: dist/FunktionenZeichnen-macos.zip
-          - os: ubuntu-22.04  # ältere Basis → läuft auch auf älteren Linux-Systemen
-            name: FunktionenZeichnen-linux
-            modus: --onefile
-            symbol: packaging/symbol.ico  # unter Linux ohne Wirkung; dort setzt das Programm das Fenstersymbol
-            ergebnis: dist/FunktionenZeichnen
-    runs-on: ${{ matrix.os }}
+        # nur das gewählte System; bei einem Versions-Tag (keine Auswahl) alle
+        system: ${{ fromJSON((inputs.system || 'alle') == 'alle' && '["windows","macos","linux"]' || format('["{0}"]', inputs.system)) }}
+    # ubuntu-22.04: ältere Basis → läuft auch auf älteren Linux-Systemen
+    runs-on: ${{ matrix.system == 'linux' && 'ubuntu-22.04' || format('{0}-latest', matrix.system) }}
+    env:
+      # macOS braucht das Symbol als .icns; unter Linux setzt das Programm sein Fenstersymbol selbst
+      SYMBOL: packaging/symbol.${{ matrix.system == 'macos' && 'icns' || 'ico' }}
+      MODUS: ${{ matrix.system == 'macos' && '--onedir' || '--onefile' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # ganze Geschichte: für das Datum der letzten Änderung
+      - name: Stand für das Info-Fenster festhalten
+        shell: bash
+        run: git log -1 --format='%cs %h' -- src > src/funktionen_zeichnen/stand.txt
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -68,9 +70,9 @@ jobs:
           pip install . pyinstaller
       - name: Programm bauen
         run: >
-          pyinstaller --noconfirm --windowed ${{ matrix.modus }}
+          pyinstaller --noconfirm --windowed ${{ env.MODUS }}
           --name FunktionenZeichnen
-          --icon ${{ matrix.symbol }}
+          --icon ${{ env.SYMBOL }}
           --collect-data funktionen_zeichnen
           --exclude-module tkinter
           packaging/start.py
@@ -79,8 +81,8 @@ jobs:
         run: ditto -c -k --keepParent dist/FunktionenZeichnen.app dist/FunktionenZeichnen-macos.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.ergebnis }}
+          name: FunktionenZeichnen-${{ matrix.system }}
+          path: dist/FunktionenZeichnen${{ matrix.system == 'windows' && '.exe' || matrix.system == 'macos' && '-macos.zip' || '' }}
 
   release:
     needs: bauen

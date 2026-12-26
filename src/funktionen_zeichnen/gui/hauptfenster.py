@@ -42,6 +42,7 @@ from ..diagramm import (Achse, Bereich, Diagramm, Flaeche, Text, bereich_text, F
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
+from .info import InfoFenster
 from .kaertchen import Kaertchen, KaertchenListe
 from .symbole import symbol
 from .vorschau import Vorschau, pruefe_groesse
@@ -331,6 +332,15 @@ class Hauptfenster(QMainWindow):
                 self._symbol_aktionen[symbol_name] = aktion
             leiste.widgetForAction(aktion).setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonIconOnly if symbol_name else Qt.ToolButtonStyle.ToolButtonTextOnly)
+        abstand = QWidget()  # schiebt den Info-Knopf ganz nach rechts
+        abstand.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        leiste.addWidget(abstand)
+        info = QAction("Info", self)
+        info.setToolTip("Über dieses Programm")
+        info.triggered.connect(self.info_zeigen)
+        leiste.addAction(info)
+        leiste.widgetForAction(info).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self._symbol_aktionen["info"] = info
         self._symbole_setzen()
         # Kürzel ohne eigenen Knopf
         for taste, funktion in (("Ctrl+F", self.funktion_hinzufuegen), ("Ctrl+P", self.punkt_hinzufuegen),
@@ -338,6 +348,9 @@ class Hauptfenster(QMainWindow):
             aktion = QAction(self, shortcut=QKeySequence(taste))
             aktion.triggered.connect(funktion)
             self.addAction(aktion)
+
+    def info_zeigen(self) -> None:
+        InfoFenster(PROGRAMM, self).exec()
 
     def _symbole_setzen(self) -> None:
         for name, aktion in self._symbol_aktionen.items():

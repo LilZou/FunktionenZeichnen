@@ -23,6 +23,8 @@ from .term import auswerter, polstellen
 CM = 1 / 2.54  # Zoll pro cm
 RAND_CM = 2.5  # Platz um den Zeichenbereich für Pfeile und Beschriftungen (wird beim Speichern abgeschnitten)
 
+KLEINSTER_SCHRITT_CM = 0.4  # beim Einpassen: engere Schritte werden zu größeren zusammengefasst
+
 FARBEN = ["#1f4e9c", "#c0392b", "#1e8449", "#d68910", "#7d3c98", "#117a8b"]
 
 SCHRIFTEN = {
@@ -1049,7 +1051,8 @@ class Diagramm:
         def platzbedarf(wert: float) -> float:
             bruch = achse.pi_einheit and pi_text(wert) not in (None, "0")
             if achse is self.y:
-                return (2.2 if bruch else 1.0) * em
+                # unter dem Ursprung stehen auch die „0“ und die Zahlen der x-Achse: dort mehr Abstand
+                return (2.2 if bruch else 1.45 if wert < 0 else 1.0) * em
             if bruch:
                 return 1.4 * em
             text = zahl_text(wert)
@@ -1497,18 +1500,44 @@ class Diagramm:
 
     def einpassen(self, breite_cm: float, hoehe_cm: float) -> tuple[float, float]:
         """cm pro Schritt so wählen, dass das Bild in breite × höhe passt – auf beiden Achsen gleich,
-        damit das Gitter quadratisch bleibt. Gibt die tatsächliche Größe zurück."""
+        damit das Gitter quadratisch bleibt. Würden die Kästchen dabei winzig, werden die Schritte
+        größer (z. B. 5 statt 1); der gezeigte Bereich bleibt. Gibt die tatsächliche Größe zurück."""
+        self._cm_einpassen(breite_cm, hoehe_cm)
+        if self.x.cm_pro_schritt < KLEINSTER_SCHRITT_CM:
+            faktor = self._schritt_faktor(KLEINSTER_SCHRITT_CM / self.x.cm_pro_schritt)
+            for achse in (self.x, self.y):
+                achse.schritt = round(achse.schritt * faktor, 12)
+                achse.cm_pro_schritt *= faktor
+                if achse.subschritt:
+                    achse.subschritt = round(achse.subschritt * faktor, 12)
+                achse.beschriftung_schritt = None
+            self._cm_einpassen(breite_cm, hoehe_cm)  # andere Zahlen, etwas anderer Rand
+        return self.masse_cm()
+
+    def _schritt_faktor(self, mindestens: float) -> float:
+        """Kleinster gemeinsamer Faktor, mit dem die Schritte beider Achsen rund bleiben (1 · 2 · 2,5 · 5)."""
+        def rund(wert: float) -> bool:
+            mantisse = wert / 10 ** math.floor(math.log10(wert) + 1e-12)
+            return any(math.isclose(mantisse, m, rel_tol=1e-6) for m in (1, 2, 2.5, 5))
+
+        faktoren = [m * 10 ** e for e in range(5) for m in (1, 2, 2.5, 5)]
+        moeglich = [f for f in faktoren if f >= mindestens - 1e-9]
+        for f in moeglich:
+            if all(float(f).is_integer() if a.pi_einheit else rund(a.schritt * f) for a in (self.x, self.y)):
+                return f
+        return moeglich[0] if moeglich else faktoren[-1]
+
+    def _cm_einpassen(self, breite_cm: float, hoehe_cm: float) -> None:
         nx = (self.x.ende - self.x.start) / self.x.schritt
         ny = (self.y.ende - self.y.start) / self.y.schritt
         for _ in range(3):  # Rand für Zahlen/Pfeile hängt kaum vom Maßstab ab – zweimal nachmessen reicht
             b, h = self.masse_cm()
             rand_b, rand_h = b - nx * self.x.cm_pro_schritt, h - ny * self.y.cm_pro_schritt
             cm = min((breite_cm - rand_b) / nx, (hoehe_cm - rand_h) / ny)
-            cm = max(0.1, math.floor(cm * 100) / 100)
+            cm = max(0.01, math.floor(cm * 100) / 100 if cm > 0.1 else cm)
             if math.isclose(cm, self.x.cm_pro_schritt) and math.isclose(cm, self.y.cm_pro_schritt):
                 break
             self.x.cm_pro_schritt = self.y.cm_pro_schritt = cm
-        return self.masse_cm()
 
     def bild_bytes(self, format: str = "svg", dpi: float = 300) -> bytes:
         """Das fertige Bild als Bytes (svg, pdf oder png) – für Vorschau und Zwischenablage."""

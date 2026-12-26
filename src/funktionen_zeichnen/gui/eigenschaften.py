@@ -242,7 +242,8 @@ class KoordinatenFormular(QWidget):
         groesse.addWidget(QLabel("×"))
         groesse.addWidget(self.passen_h, 1)
         einpassen = QPushButton("einpassen")
-        einpassen.setToolTip("Bild so groß wie möglich, aber höchstens Breite × Höhe – Gitter bleibt quadratisch")
+        einpassen.setToolTip("Bild so groß wie möglich, aber höchstens Breite × Höhe – Gitter bleibt quadratisch.\n"
+                             "Bei sehr kleinen Kästchen werden die Schritte größer, z. B. 5 statt 1.")
         einpassen.clicked.connect(self._einpassen)
         groesse.addWidget(einpassen)
         self.nur_ohne_feste_kaestchen = [f for f, _ in self.cm_felder] + [self.passen_b, self.passen_h, einpassen]
@@ -272,7 +273,7 @@ class KoordinatenFormular(QWidget):
 
     def _einpassen(self) -> None:
         self.d.einpassen(self.passen_b.value(), self.passen_h.value())
-        self.cm_aktualisieren()
+        self.aktualisieren()  # auch die Schritte können sich geändert haben
         self.geaendert.emit()
 
     def cm_aktualisieren(self) -> None:

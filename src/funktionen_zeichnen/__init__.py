@@ -1,5 +1,7 @@
 """Funktionsgraphen für den Mathe- und Physikunterricht zeichnen."""
 
+__version__ = "0.1.0"  # einzige Stelle für die Versionsnummer (pyproject.toml liest sie hier)
+
 from .diagramm import (Achse, AchsenStil, Bereich, Diagramm, Flaeche, Funktion, Gitter, Kreis, Pfeil, Punkt, Steigungsdreieck,
                        Strecke, Text, Winkel)
 from .datei import DateiFehler, laden

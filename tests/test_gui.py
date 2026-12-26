@@ -650,9 +650,9 @@ def test_werkzeugleiste_symbole_und_texte(fenster):
     aktionen = [a for a in leiste.actions() if not a.isSeparator()]
     assert [a.text().rstrip(" …") for a in aktionen] == [
         "Neu", "Öffnen", "Speichern", "Speichern unter", "Rückgängig", "Wiederholen",
-        "Exportieren", "Kopieren", "Auto-Zoom"]
-    assert [not a.icon().isNull() for a in aktionen] == [True] * 6 + [False] * 3
-    for a in aktionen:  # ausgeschriebenes Wort und ein Kürzel beim Darüberfahren
+        "Exportieren", "Kopieren", "Auto-Zoom", "", "Info"]
+    assert [not a.icon().isNull() for a in aktionen] == [True] * 6 + [False] * 4 + [True]
+    for a in aktionen[:9]:  # ausgeschriebenes Wort und ein Kürzel beim Darüberfahren
         assert a.toolTip().startswith(a.text().rstrip(" …") + " (") and not a.toolTip().endswith("()")
     vorher = aktionen[4].icon().cacheKey()
     dunkel = QPalette(fenster.palette())
@@ -776,3 +776,63 @@ def test_feste_kaestchengroesse_gilt_fuer_neue_diagramme(fenster, monkeypatch):
     monkeypatch.setattr("PySide6.QtCore.QSettings.value", lambda self, key, default=None: "0.5")
     fenster.neu()
     assert fenster.d.kaestchen_cm == 0.5 and fenster.koordinaten.fest.currentIndex() == 1
+
+
+def test_info_fenster(fenster, monkeypatch, tmp_path):
+    from funktionen_zeichnen import __version__
+    from funktionen_zeichnen.gui import info
+    monkeypatch.setattr(info, "PAKET", tmp_path / "a" / "b")  # wie im fertigen Programm: kein git
+    monkeypatch.setattr(info, "STAND_DATEI", tmp_path / "stand.txt")
+    assert info.stand() is None
+    assert "unbekannt" in info.InfoFenster("X", fenster).text.text()
+    (tmp_path / "stand.txt").write_text("2026-12-26 a1b2c3d\n", encoding="utf-8")
+    text = info.InfoFenster("X", fenster).text.text()
+    assert "26.12.2026 (a1b2c3d)" in text and "Patrick Hetzel" in text and __version__ in text
+    fenster.show()
+    fenster.resize(1200, 700)
+    QtWidgets.QApplication.processEvents()
+    leiste = fenster.findChild(QtWidgets.QToolBar)
+    knopf = leiste.widgetForAction(leiste.actions()[-1])
+    assert knopf.geometry().right() > leiste.width() - 20  # ganz rechts
+
+
+@pytest.mark.parametrize("x, y, groesse", [
+    ((-20, 20, 1), (-5, 5, 1), (10, 8)), ((-5, 5, 1), (-2, 100, 1), (10, 8)),
+    ((-5, 5, 1), (-5, 5, 1), (3, 3)), ((-50, 50, 1), (-100, 100, 2), (10, 8)),
+])
+def test_einpassen_macht_kaestchen_nicht_winzig(x, y, groesse):
+    from funktionen_zeichnen import Achse, Diagramm
+    d = Diagramm(x=Achse(*x, subschritt=x[2] / 2), y=Achse(*y, subschritt=y[2] / 2))
+    verhaeltnis = d.x.schritt / d.y.schritt
+    b, h = d.einpassen(*groesse)
+    assert b <= groesse[0] + 0.05 and h <= groesse[1] + 0.05
+    assert max(b / groesse[0], h / groesse[1]) > 0.85  # Platz ausgenutzt
+    assert d.x.cm_pro_schritt == d.y.cm_pro_schritt >= 0.35
+    assert d.x.schritt / d.y.schritt == pytest.approx(verhaeltnis)
+    assert (d.x.start, d.x.ende, d.y.start, d.y.ende) == (*x[:2], *y[:2])
+
+
+def test_lizenztext_liegt_dem_programm_bei():
+    from pathlib import Path
+
+    from funktionen_zeichnen.gui import info
+    im_paket = (info.PAKET / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "GNU GENERAL PUBLIC LICENSE" in im_paket
+    assert im_paket == (Path(__file__).parent.parent / "LICENSE").read_text(encoding="utf-8")
+
+
+def test_einpassen_vergroessert_schrift_in_der_vorschau_nicht(fenster):
+    fenster.resize(1250, 800)
+    fenster.show()
+    QtWidgets.QApplication.processEvents()
+    v, d = fenster.vorschau, fenster.d
+
+    def pixel_pro_cm():
+        v.diagramm = d
+        v.jetzt_zeichnen()
+        return v._zeichenbereich_pixel()[2] / d._breite_cm()
+
+    vorher = pixel_pro_cm()
+    for breite, hoehe in ((10, 8), (6, 6), (4, 4)):
+        d.einpassen(breite, hoehe)
+        assert pixel_pro_cm() == pytest.approx(vorher, rel=0.04)

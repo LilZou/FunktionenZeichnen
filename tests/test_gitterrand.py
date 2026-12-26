@@ -84,3 +84,10 @@ def test_kaestchen_cm_speichern():
     assert aus_dict(als_dict(d)).kaestchen_cm == 0.5
     with pytest.raises(ValueError):
         aus_dict({"kaestchen_cm": "groß"})
+
+
+def test_y_zahlen_lassen_platz_fuer_die_null():
+    d = Diagramm(x=Achse(-5, 5, cm_pro_schritt=0.45), y=Achse(-5, 5, cm_pro_schritt=0.45))
+    assert d._zahlen_schritt(d.y) == 2  # „−1“ stünde sonst auf der „0“
+    d.y.start = 0
+    assert d._zahlen_schritt(d.y) == 1

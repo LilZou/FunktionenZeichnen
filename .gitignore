@@ -1,6 +1,9 @@
 # Erzeugte Grafiken (Beispiele bei Bedarf gezielt mit git add -f aufnehmen)
 ausgabe/
 
+# entsteht beim Bauen (Datum und Kennung für das Info-Fenster)
+src/funktionen_zeichnen/stand.txt
+
 # Python
 __pycache__/
 *.pyc

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
@@ -21,6 +21,7 @@ from ..diagramm import RAND_CM, Diagramm
 from .eingaben import PI_SCHRITTE, RUNDE_SCHRITTE
 
 MAX_GROESSE_CM = 150  # größere Diagramme sind fast immer ein Tippfehler (z. B. Schritt 0,01)
+VOLLES_BILD_CM = 11.5  # so groß (mit Rand) füllt ein Bild die Vorschau; kleinere erscheinen auch kleiner
 ZOOM_PRO_RASTE = 1.2
 ZOOM_STUFEN = [round(m * 10.0 ** e, 6) for e in range(-3, 5) for m in (1, 2, 5)]  # bei fester Kästchengröße
 
@@ -148,6 +149,7 @@ class Vorschau(QWidget):
         pixmap.loadFromData(daten, "PNG")
         self._pixmap = pixmap
         self._lage = lage
+        self._breite_cm = d._breite_cm() / lage[2]  # Breite des ganzen Bildes auf dem Papier
         self._bereich = (d.x.start, d.x.ende, d.y.start, d.y.ende)
         self._anpassen()
 
@@ -155,7 +157,13 @@ class Vorschau(QWidget):
         if self._pixmap is None or self._pixmap.isNull():
             return
         verhaeltnis = self.devicePixelRatioF()  # für hochauflösende Bildschirme
-        skaliert = self._pixmap.scaled(self.bild.size() * verhaeltnis,
+        # Kleine Bilder nicht auf Fenstergröße aufblasen: Sonst sähe es nach „einpassen“ so aus,
+        # als wäre die Schrift gewachsen, dabei ist nur das Bild kleiner geworden
+        pixel_pro_cm = min(self.bild.width(), self.bild.height()) / VOLLES_BILD_CM
+        b = max(1, round(self._breite_cm * pixel_pro_cm))
+        h = max(1, round(b * self._pixmap.height() / self._pixmap.width()))
+        platz = self.bild.size().boundedTo(QSize(b, h))
+        skaliert = self._pixmap.scaled(platz * verhaeltnis,
                                        Qt.AspectRatioMode.KeepAspectRatio,
                                        Qt.TransformationMode.SmoothTransformation)
         skaliert.setDevicePixelRatio(verhaeltnis)

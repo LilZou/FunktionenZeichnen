@@ -1,7 +1,10 @@
 [project]
 name = "funktionen-zeichnen"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Funktionsgraphen für den Mathe- und Physikunterricht zeichnen"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Patrick Hetzel" }]
 requires-python = ">=3.11"  # tomllib
 dependencies = [
     "matplotlib>=3.8",
@@ -14,14 +17,17 @@ dependencies = [
 dev = ["pytest"]
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-funktionen_zeichnen = ["gui/symbol.png", "gui/icons/*.svg"]
+funktionen_zeichnen = ["gui/symbol.png", "gui/icons/*.svg", "stand.txt", "LICENSE.txt"]
+
+[tool.setuptools.dynamic]
+version = { attr = "funktionen_zeichnen.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
