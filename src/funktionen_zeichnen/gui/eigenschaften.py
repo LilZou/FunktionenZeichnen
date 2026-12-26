@@ -34,6 +34,7 @@ from .eingaben import (
     fehler_textstil,
     FarbKnopf,
     SchrittZahl,
+    UmbruchLayout,
     Zahl,
     ZahlFeld,
     hinweis,
@@ -57,6 +58,7 @@ class Formular(QWidget):
         ueberschrift = QLabel(f"<b>{titel}</b>")
         self.aussen.addWidget(ueberschrift)
         self.form = QFormLayout()
+        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.aussen.addLayout(self.form)
 
     def _setze(self, objekt, attr, wert) -> None:
@@ -205,6 +207,15 @@ class KoordinatenFormular(QWidget):
             weitere.textEdited.connect(lambda t, a=achse, f=weitere: self._weitere_zahlen(a, f, t))
             tabelle.addWidget(weitere, 5, spalte)
         erweitert.form.addRow(tabelle)
+        rand = QComboBox()
+        rand.addItems(["geschlossene Linie", "Linien ragen hinaus"])
+        rand.setToolTip("geschlossen: außen rundherum eine Linie, alle anderen enden genau dort\n"
+                        "hinausragen: alle Linien gehen ein halbes Kästchen der Unterteilung weiter")
+        rand.setCurrentIndex(1 if d.gitter.rand == "ueberstehend" else 0)
+        rand.currentIndexChanged.connect(
+            lambda i: self._setze(d.gitter, "rand", ["geschlossen", "ueberstehend"][i]))
+        self.gitterrand = rand
+        erweitert.form.addRow("Rand des Gitters", rand)
         # Bildgröße vorgeben: cm pro Schritt werden passend (und auf beiden Achsen gleich) berechnet
         groesse = QHBoxLayout()
         groesse.setSpacing(4)
@@ -253,6 +264,10 @@ class KoordinatenFormular(QWidget):
         for feld, achse, attr in self.felder:
             feld.blockSignals(True)
             feld.setValue(getattr(achse, attr) or 0)
+            feld.blockSignals(False)
+        for feld, achse in self.cm_felder:  # Zoomen passt auch die Kästchengröße an
+            feld.blockSignals(True)
+            feld.setValue(achse.cm_pro_schritt)
             feld.blockSignals(False)
         for feld, achse, attr in self.zusatz_felder:
             feld.setText(zahl_oder_pi(getattr(achse, attr)))
@@ -395,7 +410,7 @@ class FunktionFormular(Formular):
         self.ableiten.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.ableiten.setMenu(QMenu(self.ableiten))
         self.ableiten.menu().aboutToShow.connect(self._ableiten_menue)
-        self.form.addRow("", self.ableiten)
+        self.form.addRow(self.ableiten)  # ganze Breite: braucht so weniger Platz
         self._name_info()
 
         self.farbe(f, "farbe", "Farbe")
@@ -418,10 +433,11 @@ class FunktionFormular(Formular):
         self._kf_bild(f.id)
         self.kf_knopf.setToolTip("Beschriftung K mit dem Namen der Funktion als Index")
         self.kf_knopf.clicked.connect(self._kf)
-        beschriftung.addWidget(self.beschriftung)
+        self.beschriftung.setMinimumWidth(40)
+        beschriftung.addWidget(self.beschriftung, 1)
         beschriftung.addWidget(self.kf_knopf)
         self.form.addRow("Beschriftung", beschriftung)
-        self.optional_zahl(f, "beschriftung_x", "Beschriftung bei x =", "automatisch")
+        self.optional_zahl(f, "beschriftung_x", "… bei x =", "automatisch")
 
         erweitert = Aufklapper()
         rand = {"kein": None, "voll ●": "voll", "offen ○": "offen"}
@@ -430,10 +446,6 @@ class FunktionFormular(Formular):
         self.schalter(f, "polstellen_linie", "Polstellen gestrichelt einzeichnen", form=erweitert.form)
         beschriftung_feinjustage(self, f, erweitert.form)
         self.aussen.addWidget(erweitert)
-        self.form.addRow(hinweis("Terme: 0,5x^2 · 2sin(x) · e^(-x) · ln(x) · sqrt(x) · log(x; 2). "
-                                 "Dezimalkomma, Argumente mit Semikolon trennen. "
-                                 "Andere Funktionen nutzen: f(x-2) + 1 · 2f(x) · f(x) + g(x) · "
-                                 "Ableitung f'(x), f''(x) · Stammfunktion F(x)."))
         self.ende()
 
     def _term_aendern(self, text: str) -> None:
@@ -743,7 +755,7 @@ class WinkelFormular(Formular):
                 feld.setCurrentIndex(next(i for i, f in enumerate(d.funktionen) if f is w.geraden[nummer]))
                 feld.currentIndexChanged.connect(lambda i, n=nummer, c=feld: self._gerade(n, c))
                 self.form.addRow("Gerade" if w.art == "steigung" else f"{nummer + 1}. Gerade", feld)
-            wahl = QHBoxLayout()
+            wahl = UmbruchLayout()  # bei schmaler Seite untereinander
             for text, xor, tipp in (("Nebenwinkel", 1, "zum benachbarten Winkel (ergänzt sich zu 180°)"),
                                     ("Scheitelwinkel", 2, "zum gegenüberliegenden Winkel (gleich groß)")):
                 knopf = QPushButton(text)
@@ -759,8 +771,8 @@ class WinkelFormular(Formular):
             self.form.addRow("Kreis", kreis_auswahl(d, w.kreis, lambda k: self._pruefen_und_setzen("kreis", k)))
             self.zahl(w, "kreiswinkel", "Größe", minimum=-360, maximum=360, schritt=15, dezimalen=2, einheit="°")
         else:
-            for attr, label in (("scheitel", "Scheitel"), ("punkt1", "Punkt auf Schenkel 1"),
-                                ("punkt2", "Punkt auf Schenkel 2")):
+            for attr, label in (("scheitel", "Scheitel"), ("punkt1", "1. Schenkel bis"),
+                                ("punkt2", "2. Schenkel bis")):
                 zeile = QHBoxLayout()
                 for k in (0, 1):
                     feld = ZahlFeld(getattr(w, attr)[k])
@@ -777,7 +789,10 @@ class WinkelFormular(Formular):
         self.griechisch = GriechischeKnoepfe()
         self.griechisch.gewaehlt.connect(self._griechisch)
         self.form.addRow("", self.griechisch)
-        self.schalter(w, "gradzahl", "Gradzahl anzeigen (auf dem Papier gemessen)")
+        self.schalter(w, "gradzahl", "Gradzahl anzeigen").setToolTip("auf dem Papier gemessen")
+        if w.art == "frei":
+            self.schalter(w, "schenkel", "Schenkel einzeichnen").setToolTip(
+                "Strecken vom Scheitel zu den beiden Punkten")
         erweitert = Aufklapper()
         self.zahl(w, "radius_mm", "Radius", form=erweitert.form, minimum=2, maximum=40, schritt=1, einheit="mm")
         self.schalter(w, "fuellen", "Winkelfeld einfärben", form=erweitert.form)

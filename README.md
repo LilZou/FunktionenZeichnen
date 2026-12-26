@@ -43,6 +43,8 @@ Tippen gleich die Formel (Enter übernimmt, Esc bricht ab). **Exportieren** spei
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
 
 In der Vorschau: **Mausrad** zoomt um die Mausposition (Schrittweiten passen sich an),
+das Bild bleibt dabei gleich groß, stattdessen ändert sich „cm pro Schritt“ (Strg+0 und Auto-Zoom
+stellen die vorherige Kästchengröße wieder her),
 **Ziehen** verschiebt den Ausschnitt (rastet am Gitter ein).
 
 **Autofokus:** Bei der ersten Funktion eines neuen Diagramms passt sich der Bereich nach einer
@@ -57,7 +59,11 @@ Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Das Häkchen **in π
 die Achse in Vielfachen von π ein. Unter **Erweitert** beim Koordinatensystem: **Bild höchstens
 … × … cm → einpassen** wählt den Maßstab so, dass das Bild in den Platz auf dem Arbeitsblatt passt
 (Gitter bleibt quadratisch; die aktuelle Bildgröße steht darunter), Skala nur in einem Teilbereich
-(z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`.
+(z. B. „Skala erst ab 0“), Gitter nur dort, weitere Zahlen wie `pi/4`. **Rand des Gitters**: geschlossene
+Linie rundherum oder Linien, die ein halbes Kästchen der Unterteilung hinausragen
+(TOML: `rand = "ueberstehend"` unter `[gitter]`).
+
+Doppelklick auf den Griff zwischen linker Seite und Vorschau: passende Breite.
 
 **Einheitskreis neben dem Sinusgraphen:** „+ Element → Einheitskreis links der y-Achse“. Der Kreis
 bleibt auf dem Papier rund, auch wenn x und y verschieden eingeteilt sind (Radius = 1 Einheit der

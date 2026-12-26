@@ -19,12 +19,26 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from ..diagramm import Flaeche, Funktion, Steigungsdreieck
 from .formel import formel_png, term_latex
+
+KURZHILFE = "z. B. 0,5x^2 · sqrt(x) · e^(-x) · sin(x)"
+TERM_HILFE = """<b>So lassen sich Terme eingeben</b>
+<table cellspacing="0" cellpadding="3">
+<tr><td>Potenz, Wurzel, Bruch</td><td><code>0,5x^2 &nbsp; sqrt(x) &nbsp; 1/(x-2)</code></td></tr>
+<tr><td>Funktionen</td><td><code>2sin(x) &nbsp; e^(-x) &nbsp; ln(x) &nbsp; abs(x)</code></td></tr>
+<tr><td>Logarithmus zur Basis 2</td><td><code>log(x; 2)</code></td></tr>
+<tr><td>andere Funktionen nutzen</td><td><code>f(x-2)+1 &nbsp; 2f(x) &nbsp; f(x)+g(x)</code></td></tr>
+<tr><td>Ableitungen</td><td><code>f'(x) &nbsp; f''(x)</code></td></tr>
+<tr><td>Stammfunktion von f</td><td><code>F(x)</code></td></tr>
+</table>
+Dezimalkomma verwenden, mehrere Angaben mit Semikolon trennen."""
 
 _SYMBOL = {"gitter": "#", "achsen": "┼", "zahlen": "123", "achsentitel": "xy"}
 
@@ -86,7 +100,7 @@ class Kaertchen(QFrame):
         self.haekchen.toggled.connect(self.haken)
         zeile.addWidget(self.haekchen)
 
-        inhalt = QVBoxLayout()
+        inhalt = self.inhalt = QVBoxLayout()
         inhalt.setSpacing(2)
         self.anzeige = QLabel()
         self.anzeige.setTextFormat(Qt.TextFormat.PlainText)
@@ -106,6 +120,13 @@ class Kaertchen(QFrame):
         eingabe_zeile.setSpacing(5)
         eingabe_zeile.addWidget(self.name)
         eingabe_zeile.addWidget(self.eingabe, 1)
+        self.hilfe_knopf = QToolButton(text="?")
+        self.hilfe_knopf.setAutoRaise(True)
+        self.hilfe_knopf.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Klick beendet die Eingabe nicht
+        self.hilfe_knopf.setToolTip(TERM_HILFE)
+        self.hilfe_knopf.clicked.connect(lambda: QToolTip.showText(
+            self.hilfe_knopf.mapToGlobal(self.hilfe_knopf.rect().bottomLeft()), TERM_HILFE, self.hilfe_knopf))
+        eingabe_zeile.addWidget(self.hilfe_knopf)
         inhalt.addWidget(self.eingabe_zeile)
         self.vorschau = QLabel()
         self.vorschau.hide()
@@ -199,7 +220,9 @@ class Kaertchen(QFrame):
         self.anzeige.hide()
         self.eingabe_zeile.show()
         self.eingabe.show()
-        self._vorschau_zeigen(self.element.term)
+        # bis zum ersten Tippen: kurze Hilfe, was man eingeben kann (die Formel stand ja eben noch da)
+        self.vorschau.setText(KURZHILFE)
+        self.vorschau.setStyleSheet(f"color: {self._textfarbe(True)}; font-size: 9pt;")
         self.vorschau.show()
         self.eingabe.setFocus()
         self.eingabe.selectAll()
@@ -208,10 +231,15 @@ class Kaertchen(QFrame):
     def _getippt(self, text: str) -> None:
         self._vorschau_zeigen(text)
         self.term_geaendert.emit(text)
+        self._groesse_melden()  # Brüche sind höher als eine Textzeile
 
     def _vorschau_zeigen(self, text: str) -> None:
         latex = term_latex(text) if text.strip() else None
         bild = self._bild(f"${latex}$", 11) if latex else None
+        # Umbruch (für Fehlermeldungen) abschalten, solange noch Text da ist: Nach clear() übernimmt Qt das
+        # nicht mehr, berechnet die Höhe falsch und die Formel bliebe unsichtbar
+        self.vorschau.setText(" ")
+        self.vorschau.setWordWrap(False)
         self.vorschau.clear()
         if bild is not None:
             self.vorschau.setPixmap(bild)
@@ -264,6 +292,10 @@ class Kaertchen(QFrame):
 
     def _groesse_melden(self) -> None:
         """Die Liste muss die Zeilenhöhe anpassen (Eingabe + Vorschau sind höher)."""
+        # erst die Anordnung neu berechnen, sonst gilt noch die alte Höhe und die Vorschau wird abgeschnitten
+        self.inhalt.invalidate()
+        self.layout().invalidate()
+        self.layout().activate()
         self.adjustSize()
         eltern = self.parent()
         while eltern is not None and not hasattr(eltern, "kaertchen_groesse"):

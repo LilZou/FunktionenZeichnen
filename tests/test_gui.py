@@ -685,3 +685,53 @@ def test_griechische_knoepfe_delta_nur_bei_platz(fenster):
     assert [k.isHidden() for k in zeile.knoepfe] == [False, False, False, True]
     zeile.resize(zeile.sizeHint())
     assert not zeile.knoepfe[3].isHidden()
+
+
+def test_zoomen_haelt_bildgroesse_und_strg_0_stellt_kaestchen_wieder_her(fenster):
+    v = fenster.vorschau
+    for faktor in [1 / 1.2] * 14 + [1.2] * 25:
+        v.diagramm = fenster.d
+        v.zoomen(faktor, (0.3, 0.2))
+        b, h = fenster.d._breite_cm(), fenster.d._hoehe_cm()
+        assert max(b, h) == pytest.approx(10, abs=0.01) and min(b, h) > 8.5
+        assert fenster.d.x.cm_pro_schritt == fenster.d.y.cm_pro_schritt  # Gitter bleibt quadratisch
+    assert fenster.koordinaten.cm_felder[0][0].value() == fenster.d.x.cm_pro_schritt
+    fenster.vorschau_zuruecksetzen()
+    assert fenster.d.x.cm_pro_schritt == fenster.d.y.cm_pro_schritt == 1
+
+
+def test_von_hand_gesetzte_kaestchengroesse_bleibt(fenster):
+    v = fenster.vorschau
+    v.diagramm = fenster.d
+    v.zoomen(1 / 1.2)
+    fenster.d.x.cm_pro_schritt = fenster.d.y.cm_pro_schritt = 0.5
+    fenster.vorschau_zuruecksetzen()
+    assert fenster.d.x.cm_pro_schritt == 0.5
+
+
+def test_doppelklick_auf_griff_gibt_passende_breite(fenster):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    fenster.resize(1200, 750)
+    fenster.show()
+    fenster.d.funktion("x")
+    fenster.d.funktion("-x+1")
+    for anlegen in (fenster.funktion_hinzufuegen, fenster.schnittwinkel_hinzufuegen,
+                    fenster.freier_winkel_hinzufuegen, fenster.flaeche_hinzufuegen):
+        anlegen()
+        fenster.haupt.setSizes([0, 1000])
+        QTest.mouseDClick(fenster.haupt.handle(1), Qt.MouseButton.LeftButton, pos=QPoint(5, 100))
+        QtWidgets.QApplication.processEvents()
+        assert fenster.haupt.sizes()[0] < 480
+        assert not fenster.eigenschaften.horizontalScrollBar().isVisible()
+
+
+def test_winkelknoepfe_rutschen_untereinander(fenster):
+    fenster.d.funktion("x")
+    fenster.d.funktion("-x+1")
+    fenster.schnittwinkel_hinzufuegen()
+    layout = fenster.eigenschaften.widget().zurueck
+    from funktionen_zeichnen.gui.eingaben import UmbruchLayout
+    umbruch = fenster.eigenschaften.widget().findChild(UmbruchLayout)
+    assert layout is umbruch.itemAt(2).widget()
+    assert umbruch.heightForWidth(110) >= 3 * umbruch.heightForWidth(1000)

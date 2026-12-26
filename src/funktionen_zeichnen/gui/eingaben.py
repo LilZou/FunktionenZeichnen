@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QSplitter,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QToolButton,
@@ -259,6 +260,9 @@ class _Griff(QSplitterHandle):
         else:
             maler.drawRoundedRect(r.center().x() - 2, r.center().y() - 24, 4, 48, 2, 2)
 
+    def mouseDoubleClickEvent(self, event):  # noqa: N802
+        self.splitter().griff_doppelklick.emit()
+
     def enterEvent(self, event):  # noqa: N802
         self.update()
 
@@ -269,6 +273,8 @@ class _Griff(QSplitterHandle):
 class GriffSplitter(QSplitter):
     """QSplitter mit gut sichtbarem Griff; Bereiche lassen sich nicht ganz wegschieben."""
 
+    griff_doppelklick = Signal()
+
     def __init__(self, richtung=Qt.Orientation.Horizontal, parent=None):
         super().__init__(richtung, parent)
         self.setHandleWidth(12)
@@ -278,3 +284,59 @@ class GriffSplitter(QSplitter):
         griff = _Griff(self.orientation(), self)
         griff.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         return griff
+
+
+class UmbruchLayout(QLayout):
+    """Reiht Knöpfe nebeneinander; was nicht mehr passt, rutscht in die nächste Zeile."""
+
+    def __init__(self, parent=None, abstand: int = 4):
+        super().__init__(parent)
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(abstand)
+        self._teile = []
+
+    def addItem(self, item):  # noqa: N802
+        self._teile.append(item)
+
+    def count(self):
+        return len(self._teile)
+
+    def itemAt(self, i):  # noqa: N802
+        return self._teile[i] if 0 <= i < len(self._teile) else None
+
+    def takeAt(self, i):  # noqa: N802
+        return self._teile.pop(i) if 0 <= i < len(self._teile) else None
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientation.Horizontal
+
+    def hasHeightForWidth(self):  # noqa: N802
+        return True
+
+    def heightForWidth(self, breite):  # noqa: N802
+        return self._anordnen(QRect(0, 0, breite, 0), False)
+
+    def setGeometry(self, rechteck):  # noqa: N802
+        super().setGeometry(rechteck)
+        self._anordnen(rechteck, True)
+
+    def minimumSize(self):  # noqa: N802
+        groessen = [t.minimumSize() for t in self._teile]
+        return QSize(max((g.width() for g in groessen), default=0), max((g.height() for g in groessen), default=0))
+
+    def sizeHint(self):  # noqa: N802
+        groessen = [t.sizeHint() for t in self._teile]
+        return QSize(sum(g.width() for g in groessen) + self.spacing() * max(len(groessen) - 1, 0),
+                     max((g.height() for g in groessen), default=0))
+
+    def _anordnen(self, r: QRect, setzen: bool) -> int:
+        x, y, zeilenhoehe = r.x(), r.y(), 0
+        for teil in self._teile:
+            g = teil.sizeHint()
+            if x > r.x() and x + g.width() > r.x() + r.width():
+                x, y, zeilenhoehe = r.x(), y + zeilenhoehe + self.spacing(), 0
+            if setzen:
+                teil.setGeometry(QRect(QPoint(x, y), g))
+            x += g.width() + self.spacing()
+            zeilenhoehe = max(zeilenhoehe, g.height())
+        return y + zeilenhoehe - r.y()

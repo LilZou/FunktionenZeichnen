@@ -63,6 +63,9 @@ class Gitter:
     sub_anzeigen: bool = True
     sub_staerke_pt: float = 0.3
     sub_grau: float = 0.85
+    # "geschlossen": Linie rundherum, alle anderen enden genau dort;
+    # "ueberstehend": die Linien ragen an allen Seiten ein halbes Unterteilungs-Kästchen hinaus
+    rand: Literal["geschlossen", "ueberstehend"] = "geschlossen"
 
 
 @dataclass
@@ -188,6 +191,7 @@ class Winkel:
     farbe: str = "black"
     staerke_pt: float = 0.8
     fuellen: bool = True  # Winkelfeld leicht einfärben
+    schenkel: bool = False  # nur bei art "frei": Strecken vom Scheitel zu punkt1 und punkt2 zeichnen
     gradzahl: bool = False  # Gradzahl (auf dem Papier gemessen) an die Beschriftung hängen
     beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
     beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
@@ -948,14 +952,40 @@ class Diagramm:
             ebenen.append((self.x.subschritt, self.y.subschritt, g.sub_staerke_pt, g.sub_grau, z))
         if g.anzeigen:
             ebenen.append((self.x.schritt, self.y.schritt, g.staerke_pt, g.grau, z + 1))
+        if not ebenen:
+            return
         x_von, x_bis = self.skalenbereich(self.x) if self.x.gitter_nur_in_skala else (self.x.start, self.x.ende)
         y_von, y_bis = self.skalenbereich(self.y) if self.y.gitter_nur_in_skala else (self.y.start, self.y.ende)
         if x_von > x_bis or y_von > y_bis:
             return
-        for sx, sy, staerke, grau, z in ebenen:
-            farbe = str(grau)
-            ax.vlines(raster(x_von, x_bis, sx), y_von, y_bis, colors=farbe, linewidths=staerke, zorder=z)
-            ax.hlines(raster(y_von, y_bis, sy), x_von, x_bis, colors=farbe, linewidths=staerke, zorder=z)
+        ueber = self._gitter_ueberstand()
+
+        def linienenden(achse, von, bis, u):
+            """Wie weit die Linien reichen – hinausragen dürfen sie nur am echten Rand des Zeichenbereichs."""
+            return von - (u if von == achse.start else 0), bis + (u if bis == achse.ende else 0)
+
+        x_a, x_e = linienenden(self.x, x_von, x_bis, ueber[0])
+        y_a, y_e = linienenden(self.y, y_von, y_bis, ueber[1])
+        for nummer, (sx, sy, staerke, grau, z) in enumerate(ebenen):
+            xs, ys = raster(x_von, x_bis, sx), raster(y_von, y_bis, sy)
+            if nummer == 0 and g.rand == "geschlossen":  # Randlinien auch zwischen zwei Rasterwerten
+                xs = xs + [w for w in (x_von, x_bis) if all(abs(w - v) > 1e-9 for v in xs)]
+                ys = ys + [w for w in (y_von, y_bis) if all(abs(w - v) > 1e-9 for v in ys)]
+            # clip_on=False: sonst wird die äußerste Linie halb (am Bildschirm manchmal ganz) abgeschnitten
+            stil = dict(colors=str(grau), linewidths=staerke, zorder=z, clip_on=False,
+                        capstyle="projecting" if g.rand == "geschlossen" else "butt")
+            ax.vlines(xs, y_a, y_e, **stil)
+            ax.hlines(ys, x_a, x_e, **stil)
+
+    def _gitter_ueberstand(self) -> tuple[float, float]:
+        """Wie weit das Gitter über den Zeichenbereich hinausragt (Einheiten auf x- und y-Achse)."""
+        g = self.gitter
+        if g.rand != "ueberstehend" or not self.ist_sichtbar("gitter"):
+            return 0.0, 0.0
+        sub = g.sub_anzeigen and self.x.subschritt and self.y.subschritt
+        # höchstens 3 mm, damit die Pfeilspitzen frei bleiben
+        return (min(self.x.subschritt / 2 if sub else self.x.schritt / 4, self._mm_x(3)),
+                min(self.y.subschritt / 2 if sub else self.y.schritt / 4, self._mm_y(3)))
 
     def _achsen_lage(self) -> tuple[float, float]:
         """Wo die Achsen liegen: im Ursprung, sonst am Rand des Zeichenbereichs."""
@@ -975,8 +1005,9 @@ class Diagramm:
 
         # Bei gefüllter Spitze endet die Linie in der Spitze, damit dicke Linien nicht herausschauen
         kuerzung = a.pfeil.laenge_mm / 2 if a.pfeil.stil == "gefuellt" else 0
-        ax.plot([self.x.start, x_spitze - self._mm_x(kuerzung)], [y0, y0], **linie)
-        ax.plot([x0, x0], [self.y.start, y_spitze - self._mm_y(kuerzung)], **linie)
+        ueber_x, ueber_y = self._gitter_ueberstand()  # Achsen beginnen dort, wo auch das Gitter beginnt
+        ax.plot([self.x.start - ueber_x, x_spitze - self._mm_x(kuerzung)], [y0, y0], **linie)
+        ax.plot([x0, x0], [self.y.start - ueber_y, y_spitze - self._mm_y(kuerzung)], **linie)
         self._pfeilspitze(ax, (x_spitze, y0), "x", z)
         self._pfeilspitze(ax, (x0, y_spitze), "y", z)
 
@@ -989,6 +1020,29 @@ class Diagramm:
             if yt != y0:
                 ax.plot([x0 - self._mm_x(s), x0 + self._mm_x(s)], [yt, yt], **linie)
 
+    def _zahlen_schritt(self, achse: Achse) -> float:
+        """Abstand der Zahlen: der eingestellte, sonst jeder Schritt – oder jeder 2., 5. …, falls sie
+        sich bei kleinem Maßstab überlappen würden."""
+        if achse.beschriftung_schritt:
+            return achse.beschriftung_schritt
+        em = 25.4 / 72 * self.achsen.schriftgroesse_pt  # mm
+        ziffer, minus, komma = (0.5, 0.68, 0.25) if self.schrift == "serif" else (0.64, 0.84, 0.32)
+
+        def platzbedarf(wert: float) -> float:
+            bruch = achse.pi_einheit and pi_text(wert) not in (None, "0")
+            if achse is self.y:
+                return (2.2 if bruch else 1.0) * em
+            if bruch:
+                return 1.4 * em
+            text = zahl_text(wert)
+            return sum(komma if c == "," else ziffer if c.isdigit() else minus for c in text) * em + 0.4
+
+        for n in (1, 2, 5, 10, 20, 50):
+            werte = self._skalenwerte(achse, n * achse.schritt)
+            if n * achse.cm_pro_schritt * 10 >= max(map(platzbedarf, werte), default=0):
+                break
+        return n * achse.schritt
+
     def _zahlen(self, ax, z: float) -> None:
         a = self.achsen
         x0, y0 = self._achsen_lage()
@@ -996,11 +1050,11 @@ class Diagramm:
                        if a.zahlen_hintergrund else None)
         zahl = dict(color=a.farbe, zorder=z, clip_on=False, bbox=hintergrund)
         abstand = self._abstand_zahlen_mm()
-        for xt in self._skalenwerte(self.x, self.x.beschriftung_schritt or self.x.schritt):
+        for xt in self._skalenwerte(self.x, self._zahlen_schritt(self.x)):
             if xt != x0:
                 ax.text(xt, y0 - self._mm_y(abstand), self.zahl_beschriftung(self.x, xt),
                         ha="center", va="top", **zahl)
-        for yt in self._skalenwerte(self.y, self.y.beschriftung_schritt or self.y.schritt):
+        for yt in self._skalenwerte(self.y, self._zahlen_schritt(self.y)):
             if yt != y0:
                 ax.text(x0 - self._mm_x(abstand), yt, self.zahl_beschriftung(self.y, yt),
                         ha="right", va="center", **zahl)
@@ -1014,7 +1068,7 @@ class Diagramm:
         # Achsenbeschriftungen bei den Pfeilspitzen: x unter dem Pfeil, y links vom Pfeil,
         # jeweils so weit außen, dass die letzte Zahl der Achse frei bleibt.
         pt_mm = 25.4 / 72 * a.schriftgroesse_pt
-        werte = self._skalenwerte(self.x, self.x.beschriftung_schritt or self.x.schritt)
+        werte = self._skalenwerte(self.x, self._zahlen_schritt(self.x))
         letzte = werte[-1] if werte else None
         if letzte is None or abs(letzte - self.x.ende) > 1e-9:
             breite = 0.0  # am Ende der Achse steht keine Zahl
@@ -1386,6 +1440,9 @@ class Diagramm:
         if w.fuellen:
             ax.fill(np.r_[sx, bx], np.r_[sy, by], color=w.farbe, alpha=0.12, linewidth=0, zorder=z)
         ax.plot(bx, by, color=w.farbe, linewidth=w.staerke_pt, zorder=z + 1, clip_on=False)
+        if w.schenkel and w.art == "frei":
+            ax.plot([punkt1[0], sx, punkt2[0]], [punkt1[1], sy, punkt2[1]], color=w.farbe,
+                    linewidth=w.staerke_pt, solid_joinstyle="round", zorder=z + 1)
 
         mitte = a1 + spanne / 2
         grad = math.degrees(spanne)

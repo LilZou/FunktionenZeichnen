@@ -87,3 +87,23 @@ def test_kaertchen_inhalt_steht_links(fenster):  # noqa: F811
     stellen = [k.haekchen.x() for k in karten]
     assert max(stellen) - min(stellen) <= 1  # untereinander (Auswahlrahmen ist 1 Pixel breiter)
     assert max(stellen) < 60
+
+
+def test_eingabe_zeigt_erst_hilfe_dann_formel_ganz(fenster):  # noqa: F811
+    from PySide6.QtTest import QTest
+
+    from funktionen_zeichnen.gui.kaertchen import KURZHILFE
+    fenster.show()
+    fenster.funktion_hinzufuegen()
+    karte = fenster.liste.kaertchen(0)
+    karte.beenden()
+    for _ in range(2):  # beim ersten und beim späteren Bearbeiten gleich
+        karte.bearbeiten()
+        QApplication.processEvents()
+        assert karte.vorschau.text() == KURZHILFE
+        QTest.keyClicks(karte.eingabe, "1/(x-2)")
+        QApplication.processEvents()
+        assert not karte.vorschau.pixmap().isNull()
+        assert karte.vorschau.height() >= karte.vorschau.pixmap().deviceIndependentSize().height() - 1
+        assert karte.vorschau.geometry().bottom() < karte.height()
+        karte.beenden()

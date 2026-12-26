@@ -1,7 +1,9 @@
 """Live-Vorschau: zeichnet das Diagramm kurz nach jeder Änderung neu.
 
 Mausrad: zoomen (um die Mausposition) · Ziehen mit der linken Maustaste: verschieben.
-Beim Zoomen werden die Schrittweiten mit angepasst, damit das Gitter etwa gleich dicht bleibt.
+Beim Zoomen werden die Schrittweiten mit angepasst, damit das Gitter etwa gleich dicht bleibt, und die
+Kästchengröße (cm pro Schritt), damit das Bild gleich groß bleibt – sonst würden Schrift und Linien im
+Verhältnis zum Bild mal größer und mal kleiner.
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ class Vorschau(QWidget):
         self._bereich = (0.0, 1.0, 0.0, 1.0)  # x/y-Bereich, als das Bild gezeichnet wurde
         self._ziehen: tuple | None = None
         self._zoom_basis: dict | None = None
+        self._massstab: dict | None = None  # Kästchen- und Bildgröße vor dem Zoomen
         self._timer = QTimer(self, singleShot=True, interval=150)
         self._timer.timeout.connect(self.jetzt_zeichnen)
 
@@ -190,11 +193,12 @@ class Vorschau(QWidget):
         d = self.diagramm
         if d is None:
             return
+        massstab = self._massstab_merken()
         if self._zoom_basis is None or self._zoom_basis["ausgabe"] != self._bereich_jetzt():
             # neue Zoom-Folge: ungerundeten Bereich und Gitterdichte merken
             self._zoom_basis = {
                 "roh": {a: [achse.start, achse.ende] for a, achse in (("x", d.x), ("y", d.y))},
-                "anzahl": {a: (achse.ende - achse.start) / achse.schritt for a, achse in (("x", d.x), ("y", d.y))},
+                "anzahl": massstab["anzahl"],
                 "verhaeltnis": {a: ((achse.subschritt or 0) / achse.schritt,
                                     (achse.beschriftung_schritt or 0) / achse.schritt)
                                 for a, achse in (("x", d.x), ("y", d.y))},
@@ -221,7 +225,39 @@ class Vorschau(QWidget):
             achse.start = _einrasten(start, raster, math.floor)
             achse.ende = _einrasten(ende, raster, math.ceil)
         basis["ausgabe"] = self._bereich_jetzt()
+        # Kästchen so groß wählen, dass das Bild wieder in die Größe vor dem Zoomen passt
+        d.x.cm_pro_schritt, d.y.cm_pro_schritt = cx, cy = massstab["vorher"]
+        faktor = min(massstab["groesse"][0] / d._breite_cm(), massstab["groesse"][1] / d._hoehe_cm())
+        d.x.cm_pro_schritt, d.y.cm_pro_schritt = round(cx * faktor, 4), round(cy * faktor, 4)
+        massstab["cm"], massstab["stand"] = self._cm(d), self._stand(d)
         self.bereich_geaendert.emit()
+
+    @staticmethod
+    def _cm(d: Diagramm) -> tuple:
+        return d.x.cm_pro_schritt, d.y.cm_pro_schritt
+
+    @staticmethod
+    def _stand(d: Diagramm) -> tuple:
+        return tuple(round(w, 6) for w in (d.x.schritt, d.y.schritt, d._breite_cm(), d._hoehe_cm()))
+
+    def _massstab_merken(self) -> dict:
+        d, m = self.diagramm, self._massstab
+        if m is None or m["cm"] != self._cm(d):  # erstes Zoomen oder Kästchengröße von Hand geändert
+            m = self._massstab = {"vorher": self._cm(d), "cm": self._cm(d), "stand": None}
+        if m["stand"] != self._stand(d):  # Bereich oder Schritte inzwischen von Hand geändert
+            m["stand"] = self._stand(d)
+            m["groesse"] = d._breite_cm(), d._hoehe_cm()
+            m["anzahl"] = {a: (achse.ende - achse.start) / achse.schritt for a, achse in (("x", d.x), ("y", d.y))}
+        return m
+
+    def massstab_vergessen(self) -> None:  # anderes Diagramm
+        self._massstab = self._zoom_basis = None
+
+    def massstab_zuruecksetzen(self, d: Diagramm) -> None:
+        """Kästchengröße wieder wie vor dem Zoomen (falls sie seitdem nicht von Hand geändert wurde)."""
+        m, self._massstab = self._massstab, None
+        if m is not None and m["cm"] == self._cm(d):
+            d.x.cm_pro_schritt, d.y.cm_pro_schritt = m["vorher"]
 
     def _bereich_jetzt(self) -> tuple:
         d = self.diagramm

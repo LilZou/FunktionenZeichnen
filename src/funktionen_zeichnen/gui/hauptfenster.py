@@ -14,6 +14,7 @@ from PySide6.QtCore import (QByteArray, QEvent, QLibraryInfo, QLocale, QMimeData
 from PySide6.QtGui import QAction, QGuiApplication, QIcon, QImage, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -198,6 +199,8 @@ class Hauptfenster(QMainWindow):
         haupt.setSizes([430, 700])
         # die linke Seite darf ganz weggeschoben werden – dann holt ☰ oben links sie zurück
         haupt.setCollapsible(0, True)
+        haupt.griff_doppelklick.connect(self._ideale_breite)
+        haupt.handle(1).setToolTip("Ziehen: Breite ändern · Doppelklick: passende Breite")
         self.haupt = haupt
         self.menue_knopf = QToolButton(self.vorschau)
         self.menue_knopf.setText("☰")
@@ -220,6 +223,19 @@ class Hauptfenster(QMainWindow):
         self.menue_knopf.setVisible(zu)
         if zu:
             self.menue_knopf.raise_()
+
+    def _ideale_breite(self) -> None:
+        """Doppelklick auf den Griff: linke Seite gerade so breit, dass nichts waagrecht scrollt."""
+        links, formular = self.haupt.widget(0), self.eigenschaften.widget()
+        breite = links.minimumSizeHint().width()
+        if formular is not None:
+            raender = links.layout().contentsMargins()
+            breite = max(breite, formular.minimumSizeHint().width() + 2 * self.eigenschaften.frameWidth()
+                         + self.eigenschaften.verticalScrollBar().sizeHint().width()
+                         + raender.left() + raender.right() + 4)
+        gesamt = self.haupt.width() - self.haupt.handleWidth()
+        self.haupt.setSizes([breite, max(gesamt - breite, 100)])
+        self._menue_knopf_pruefen()
 
     def _links_einblenden(self) -> None:
         links = self.haupt.widget(0)
@@ -325,6 +341,7 @@ class Hauptfenster(QMainWindow):
         if verlauf_neu:  # neues Diagramm: Autofokus darf; geöffnete Datei: Bereich ist gewollt
             self._bereich_von_hand = pfad is not None
             self._verworfen: set = set()
+            self.vorschau.massstab_vergessen()
         self.koordinaten = KoordinatenFormular(d, offen=self._koordinaten_offen)
         self.koordinaten.umgeklappt.connect(self._koordinaten_umgeklappt)
         self.koordinaten.geaendert.connect(self._bereich_per_hand)
@@ -430,6 +447,9 @@ class Hauptfenster(QMainWindow):
         formular.geaendert.connect(self._etwas_geaendert)
         if hasattr(formular, "neue_funktion"):
             formular.neue_funktion.connect(self._funktion_aus_term)
+        for feld in formular.findChildren(QComboBox):  # lange Einträge sollen die Seite nicht breit machen
+            feld.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            feld.setMinimumContentsLength(8)
         self.eigenschaften.setWidget(formular)
         for i in range(self.liste.count()):
             karte = self.liste.kaertchen(i)
@@ -510,11 +530,15 @@ class Hauptfenster(QMainWindow):
                 self._verworfen.add((f.id, f.term))
 
     def _bereich_anpassen(self, funktionen) -> bool:
+        cm_vorher = (self.d.x.cm_pro_schritt, self.d.y.cm_pro_schritt)
+        self.vorschau.massstab_zuruecksetzen(self.d)
+        cm_neu = (self.d.x.cm_pro_schritt, self.d.y.cm_pro_schritt)
         v = autofokus.vorschlag(self.d, funktionen)
         if v is None:
+            self.d.x.cm_pro_schritt, self.d.y.cm_pro_schritt = cm_vorher
             return False
         vorher = (self.d.x.start, self.d.x.ende, self.d.x.schritt, self.d.y.start, self.d.y.ende, self.d.y.schritt)
-        if vorher == (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt):
+        if cm_neu == cm_vorher and vorher == (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt):
             return False
         autofokus.anwenden(self.d, v)
         try:
@@ -522,6 +546,7 @@ class Hauptfenster(QMainWindow):
         except ValueError:  # z. B. extrem schmale Schritte – lieber nichts ändern
             (self.d.x.start, self.d.x.ende, self.d.x.schritt,
              self.d.y.start, self.d.y.ende, self.d.y.schritt) = vorher
+            self.d.x.cm_pro_schritt, self.d.y.cm_pro_schritt = cm_vorher
             return False
         self.koordinaten.aktualisieren()
         self._etwas_geaendert()
@@ -543,6 +568,7 @@ class Hauptfenster(QMainWindow):
 
     def vorschau_zuruecksetzen(self) -> None:
         """Strg+0: Standardbereich −5 … 5 mit Schritt 1."""
+        self.vorschau.massstab_zuruecksetzen(self.d)
         for achse in (self.d.x, self.d.y):
             achse.start, achse.ende, achse.schritt = -5, 5, 1
             achse.subschritt, achse.beschriftung_schritt = 0.5, None
