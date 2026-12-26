@@ -28,14 +28,14 @@ from PySide6.QtWidgets import (
 from ..diagramm import Flaeche, Funktion, Steigungsdreieck
 from .formel import formel_png, term_latex
 
-KURZHILFE = "z. B. 0,5x^2 · sqrt(x) · e^(-x) · sin(x)"
+KURZHILFE = "z. B.  0,5x^2  ;  sqrt(x)  ;  e^(-x)  ;  sin(x)"
 TERM_HILFE = """<b>So lassen sich Terme eingeben</b>
 <table cellspacing="0" cellpadding="3">
-<tr><td>Potenz, Wurzel, Bruch</td><td><code>0,5x^2 &nbsp; sqrt(x) &nbsp; 1/(x-2)</code></td></tr>
-<tr><td>Funktionen</td><td><code>2sin(x) &nbsp; e^(-x) &nbsp; ln(x) &nbsp; abs(x)</code></td></tr>
+<tr><td>Potenz, Wurzel, Bruch</td><td><code>0,5x^2&nbsp; ; &nbsp;sqrt(x)&nbsp; ; &nbsp;1/(x-2)</code></td></tr>
+<tr><td>Funktionen</td><td><code>2sin(x)&nbsp; ; &nbsp;e^(-x)&nbsp; ; &nbsp;ln(x)&nbsp; ; &nbsp;abs(x)</code></td></tr>
 <tr><td>Logarithmus zur Basis 2</td><td><code>log(x; 2)</code></td></tr>
-<tr><td>andere Funktionen nutzen</td><td><code>f(x-2)+1 &nbsp; 2f(x) &nbsp; f(x)+g(x)</code></td></tr>
-<tr><td>Ableitungen</td><td><code>f'(x) &nbsp; f''(x)</code></td></tr>
+<tr><td>andere Funktionen nutzen</td><td><code>f(x-2)+1&nbsp; ; &nbsp;2f(x)&nbsp; ; &nbsp;f(x)+g(x)</code></td></tr>
+<tr><td>Ableitungen</td><td><code>f'(x)&nbsp; ; &nbsp;f''(x)</code></td></tr>
 <tr><td>Stammfunktion von f</td><td><code>F(x)</code></td></tr>
 </table>
 Dezimalkomma verwenden, mehrere Angaben mit Semikolon trennen."""
