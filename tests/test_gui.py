@@ -871,3 +871,29 @@ def test_wechsel_hell_dunkel_faerbt_auch_die_ebenenliste(fenster):
             assert min(helligkeit()) > 200
     finally:
         app.setPalette(alt)
+
+
+def test_menue_knopf_im_dunklen_design_sichtbar(fenster):
+    from PySide6.QtGui import QColor, QPalette
+    app = QtWidgets.QApplication.instance()
+    alt = QPalette(app.palette())
+    p = QPalette(alt)
+    R = QPalette.ColorRole
+    for rolle, f in ((R.Window, "#2b2d30"), (R.WindowText, "#ffffff"), (R.Text, "#ffffff"), (R.Base, "#1f2123"),
+                     (R.Button, "#2b2d30"), (R.ButtonText, "#ffffff")):
+        p.setColor(rolle, QColor(f))
+    try:
+        app.setPalette(p)
+        fenster.show()
+        fenster.haupt.setSizes([0, 800])
+        fenster._menue_knopf_pruefen()
+        for _ in range(5):
+            app.processEvents()
+        assert fenster.menue_knopf.isVisible()
+        # so, wie er auf der weißen Zeichenfläche liegt (nicht den Knopf allein aufnehmen)
+        bild = fenster.vorschau.grab(fenster.menue_knopf.geometry()).toImage()
+        werte = sorted(bild.pixelColor(x, y).lightness() for x in range(5, bild.width() - 5)
+                       for y in range(5, bild.height() - 5))
+        assert werte[len(werte) // 2] > 200 and werte[0] < 90  # dunkle Striche auf hellem Grund
+    finally:
+        app.setPalette(alt)

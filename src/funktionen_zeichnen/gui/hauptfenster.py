@@ -207,7 +207,11 @@ class Hauptfenster(QMainWindow):
         self.menue_knopf.setText("☰")
         self.menue_knopf.setToolTip("Einstellungen wieder einblenden")
         self.menue_knopf.setFixedSize(34, 30)
-        self.menue_knopf.setStyleSheet("QToolButton { font-size: 18px; }")
+        # feste Farben: Die Zeichenfläche ist immer weiß, im dunklen Design wäre die Schrift dort unsichtbar
+        self.menue_knopf.setStyleSheet(
+            "QToolButton { font-size: 18px; color: #1a1a1a; background: #f0f0f0;"
+            " border: 1px solid #b0b0b0; border-radius: 4px; }"
+            "QToolButton:hover { background: #dcebfa; border-color: #1f66a8; }")
         self.menue_knopf.move(6, 6)
         self.menue_knopf.clicked.connect(self._links_einblenden)
         self.menue_knopf.hide()
