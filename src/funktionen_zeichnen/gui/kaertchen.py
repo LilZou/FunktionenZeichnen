@@ -316,11 +316,21 @@ class KaertchenListe(QListWidget):
         self.setSpacing(2)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.farben_auffrischen()
+
+    def farben_auffrischen(self) -> None:
+        """Nach einem Wechsel zwischen hellem und dunklem Design (Qt behält sonst die alten Farben)."""
         # Auswahl und Häkchen der Einträge selbst nicht malen – das machen die Kärtchen
+        self.setStyleSheet("")
         self.setStyleSheet("QListWidget { background: palette(window); }"
                            "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover "
                            "{ background: transparent; border: none; color: transparent; }"
                            "QListWidget::indicator { width: 0px; height: 0px; }")
+        for zeile in range(self.count()):
+            karte = self.kaertchen(zeile)
+            if karte is not None:
+                karte.setStyleSheet("")
+                karte._stil()
 
     def kaertchen(self, zeile: int) -> Kaertchen | None:
         item = self.item(zeile)

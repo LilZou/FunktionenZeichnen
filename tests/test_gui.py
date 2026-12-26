@@ -836,3 +836,38 @@ def test_einpassen_vergroessert_schrift_in_der_vorschau_nicht(fenster):
     for breite, hoehe in ((10, 8), (6, 6), (4, 4)):
         d.einpassen(breite, hoehe)
         assert pixel_pro_cm() == pytest.approx(vorher, rel=0.04)
+
+
+def test_wechsel_hell_dunkel_faerbt_auch_die_ebenenliste(fenster):
+    from PySide6.QtGui import QColor, QPalette
+    app = QtWidgets.QApplication.instance()
+    alt = QPalette(app.palette())
+    fenster.show()
+    fenster.d.funktion("x^2")
+    fenster._liste_fuellen()
+
+    def helligkeit():
+        for _ in range(5):
+            app.processEvents()
+        bild = fenster.liste.grab().toImage()
+        karte = fenster.liste.kaertchen(1)
+        mitte = karte.mapTo(fenster.liste, karte.rect().center())
+        return (bild.pixelColor(bild.width() // 2, bild.height() - 3).lightness(),  # Hintergrund der Liste
+                bild.pixelColor(karte.width() - 20, mitte.y()).lightness())         # Kärtchen
+
+    def palette(fenster_, text, basis):
+        p = QPalette(alt)
+        R = QPalette.ColorRole
+        for rolle, f in ((R.Window, fenster_), (R.WindowText, text), (R.Text, text), (R.Base, basis),
+                         (R.Button, fenster_), (R.ButtonText, text)):
+            p.setColor(rolle, QColor(f))
+        return p
+
+    try:
+        for _ in range(2):
+            app.setPalette(palette("#2b2d30", "#eeeeee", "#1f2123"))
+            assert max(helligkeit()) < 80
+            app.setPalette(palette("#efefef", "#000000", "#ffffff"))
+            assert min(helligkeit()) > 200
+    finally:
+        app.setPalette(alt)

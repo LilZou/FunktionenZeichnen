@@ -218,6 +218,7 @@ class Hauptfenster(QMainWindow):
         self.resize(min(1250, platz.width() - 20), min(800, platz.height() - 50))
 
         self._diagramm_setzen(self.d, None)
+        self._farben_auffrischen()
 
     def _menue_knopf_pruefen(self) -> None:
         zu = self.haupt.sizes()[0] == 0
@@ -266,6 +267,7 @@ class Hauptfenster(QMainWindow):
     def _element_menue(self) -> QMenu:
         menue = QMenu(self)
         menue.setToolTipsVisible(True)
+        self._menue_ueberschriften: list[QLabel] = []
         gruppen = (
             ("Punkte und Formen", (
                 ("Punkt (frei oder auf einer Funktion)", self.punkt_hinzufuegen),
@@ -288,7 +290,7 @@ class Hauptfenster(QMainWindow):
             # eigene Überschrift statt addSection(): die zeigt unter Windows nur einen Strich
             ueberschrift = QLabel(titel)
             ueberschrift.setContentsMargins(8, 6, 8, 2)
-            ueberschrift.setStyleSheet("color: palette(highlight); font-weight: bold;")
+            self._menue_ueberschriften.append(ueberschrift)
             kopf = QWidgetAction(menue)
             kopf.setDefaultWidget(ueberschrift)
             kopf.setEnabled(False)  # mit den Pfeiltasten überspringen
@@ -360,6 +362,20 @@ class Hauptfenster(QMainWindow):
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_symbol_aktionen"):
             self._symbole_setzen()
+            QTimer.singleShot(0, self._farben_auffrischen)  # erst wenn alle Teile die neuen Farben haben
+
+    def _farben_auffrischen(self) -> None:
+        dunkel = self.palette().color(QPalette.ColorRole.Window).lightness() < 128
+        for ueberschrift in self._menue_ueberschriften:
+            ueberschrift.setStyleSheet(f"color: {'#6cb2f0' if dunkel else '#1f66a8'}; font-weight: bold;")
+        self.liste.farben_auffrischen()
+        for zeile in range(self.liste.count()):  # Formeln sind Bilder in der Textfarbe
+            karte = self.liste.kaertchen(zeile)
+            if karte is not None:
+                karte.aktualisieren(anzeige_name(karte.element), self.d.ist_sichtbar(karte.element))
+        karte = self.liste.kaertchen(self.liste.currentRow())
+        if karte is not None and not karte.bearbeitet():
+            self._auswahl_geaendert(self.liste.currentRow())
 
     def _diagramm_setzen(self, d: Diagramm, pfad: Path | None, auswahl_id: str | None = None,
                          verlauf_neu: bool = True) -> None:

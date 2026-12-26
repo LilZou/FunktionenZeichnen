@@ -6,6 +6,7 @@ ersetzt, deshalb sind die Symbole auch im dunklen Design gut zu sehen.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt
@@ -18,7 +19,12 @@ LINIE = "#1a1a1a"
 
 def symbol(name: str, linie: QColor) -> QIcon:
     """Symbol in Größen für 100 % bis 400 % Bildschirm-Skalierung (jeweils frisch aus dem SVG, also scharf)."""
-    svg = (ORDNER / f"{name}.svg").read_text(encoding="utf-8").replace(LINIE, linie.name())
+    svg = (ORDNER / f"{name}.svg").read_text(encoding="utf-8")
+    if linie.lightness() > 128:  # dunkles Design: alles etwas gedämpft, sonst leuchten die Symbole zu sehr
+        svg = re.sub(r"#[0-9a-f]{6}", lambda m: m.group() if m.group() == LINIE
+                     else QColor(m.group()).darker(122).name(), svg)
+        linie = linie.darker(125)
+    svg = svg.replace(LINIE, linie.name())
     zeichner = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     icon = QIcon()
     for groesse in (24, 30, 36, 42, 48, 60, 72, 96):
