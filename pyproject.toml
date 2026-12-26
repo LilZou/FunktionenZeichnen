@@ -21,7 +21,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-funktionen_zeichnen = ["gui/symbol.png"]
+funktionen_zeichnen = ["gui/symbol.png", "gui/icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

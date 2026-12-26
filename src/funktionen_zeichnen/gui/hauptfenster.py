@@ -9,8 +9,9 @@ from pathlib import Path
 
 import tomllib
 
-from PySide6.QtCore import QByteArray, QLibraryInfo, QLocale, QMimeData, QSettings, Qt, QTimer, QTranslator
-from PySide6.QtGui import QAction, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut
+from PySide6.QtCore import (QByteArray, QEvent, QLibraryInfo, QLocale, QMimeData, QSettings, QSize, Qt,
+                            QTimer, QTranslator)
+from PySide6.QtGui import QAction, QGuiApplication, QIcon, QImage, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from .. import autofokus
@@ -40,9 +42,18 @@ from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
 from .kaertchen import Kaertchen, KaertchenListe
+from .symbole import symbol
 from .vorschau import Vorschau, pruefe_groesse
 
 PROGRAMM = "Funktionen zeichnen"
+
+# auffälliger Knopf für den ersten Schritt („+ Funktion“)
+_HAUPTKNOPF = """
+QPushButton { background: #2f7dc4; color: white; font-weight: bold; border: 1px solid #2769a6; border-radius: 4px; }
+QPushButton:hover { background: #3b8bd4; }
+QPushButton:pressed { background: #2769a6; }
+QPushButton:focus { border: 2px solid #174a78; }
+"""
 
 _GRIECHISCH = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varphi": "φ",
                "phi": "φ", "psi": "ψ", "omega": "ω"}
@@ -97,6 +108,7 @@ class Hauptfenster(QMainWindow):
         self.d: Diagramm = neues_diagramm()
         self.pfad: Path | None = None
         self.geaendert = False
+        self._koordinaten_offen = True
         self._verlauf: list[str] = []  # Zustände als TOML-Text für Rückgängig/Wiederholen
         self._verlauf_pos = -1
         self._gespeichert = ""
@@ -119,33 +131,19 @@ class Hauptfenster(QMainWindow):
         entf = QShortcut(QKeySequence.StandardKey.Delete, self.liste)
         entf.setContext(Qt.ShortcutContext.WidgetShortcut)
         entf.activated.connect(self.entfernen)
-        knoepfe = QHBoxLayout()
-        self.knopf_funktion = QPushButton("+ Funktion")
+        self.knopf_funktion = QPushButton("+  Funktion")
         self.knopf_funktion.setToolTip("Neue Funktion (Strg+F)")
+        self.knopf_funktion.setStyleSheet(_HAUPTKNOPF)
         self.knopf_funktion.clicked.connect(self.funktion_hinzufuegen)
-        self.knopf_element = QToolButton(text="+ Element")
-        self.knopf_element.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menue = QMenu(self.knopf_element)
-        for eintrag in (("Punkt", self.punkt_hinzufuegen),
-                               ("Steigungsdreieck", self.dreieck_hinzufuegen),
-                               ("Schnittwinkel mit der x-Achse", self.steigungswinkel_hinzufuegen),
-                               ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
-                               ("freier Winkel", self.freier_winkel_hinzufuegen),
-                               None,
-                               ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen),
-                               ("Kreis", self.kreis_hinzufuegen),
-                               ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
-                               ("Strecke", self.strecke_hinzufuegen),
-                               None,
-                               ("Fläche (Integral)", self.flaeche_hinzufuegen),
-                               ("Hilfslinien / Bereich markieren", self.bereich_hinzufuegen),
-                               ("Text", self.text_hinzufuegen)):
-            if eintrag is None:
-                menue.addSeparator()
-                continue
-            text, funktion = eintrag
-            menue.addAction(text, funktion)
-        self.knopf_element.setMenu(menue)
+        self.knopf_element = QPushButton("+  Element")
+        self.knopf_element.setToolTip("Punkt, Strecke, Winkel, Fläche, Text …")
+        self.knopf_element.setMenu(self._element_menue())
+        hinzufuegen = QHBoxLayout()
+        for k in (self.knopf_funktion, self.knopf_element):
+            k.setMinimumHeight(34)
+            k.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            hinzufuegen.addWidget(k, 1)
+        knoepfe = QHBoxLayout()
         self.knopf_entfernen = QPushButton("Entfernen")
         self.knopf_entfernen.clicked.connect(self.entfernen)
         self.knopf_hoch = QPushButton("▲")
@@ -154,8 +152,7 @@ class Hauptfenster(QMainWindow):
         self.knopf_runter = QPushButton("▼")
         self.knopf_runter.setToolTip("Ebene weiter nach hinten")
         self.knopf_runter.clicked.connect(lambda: self._verschieben(-1))
-        for k in (self.knopf_funktion, self.knopf_element, self.knopf_entfernen):
-            knoepfe.addWidget(k)
+        knoepfe.addWidget(self.knopf_entfernen)
         knoepfe.addStretch()
         for k in (self.knopf_hoch, self.knopf_runter):
             k.setFixedWidth(36)
@@ -170,6 +167,8 @@ class Hauptfenster(QMainWindow):
         titel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         titel.setToolTip("Kärtchen am Griff ⋮⋮ ziehen, um die Reihenfolge zu ändern.\n"
                          "Doppelklick auf eine Funktion: Term bearbeiten.")
+        ebenen_layout.addLayout(hinzufuegen)
+        ebenen_layout.addSpacing(4)
         ebenen_layout.addWidget(titel)
         ebenen_layout.addWidget(self.liste)
         ebenen_layout.addLayout(knoepfe)
@@ -210,7 +209,9 @@ class Hauptfenster(QMainWindow):
         self.menue_knopf.hide()
         haupt.splitterMoved.connect(lambda *_: self._menue_knopf_pruefen())
         self.setCentralWidget(haupt)
-        self.resize(1250, 800)
+        # bei stark vergrößerter Anzeige ist rechnerisch weniger Platz: nie größer als der Bildschirm
+        platz = self.screen().availableGeometry().size()
+        self.resize(min(1250, platz.width() - 20), min(800, platz.height() - 50))
 
         self._diagramm_setzen(self.d, None)
 
@@ -228,41 +229,91 @@ class Hauptfenster(QMainWindow):
 
     # ------------------------------------------------------------------ Aufbau
 
+    def _element_menue(self) -> QMenu:
+        menue = QMenu(self)
+        menue.setToolTipsVisible(True)
+        gruppen = (
+            ("Punkte und Formen", (
+                ("Punkt (frei oder auf einer Funktion)", self.punkt_hinzufuegen),
+                ("Strecke", self.strecke_hinzufuegen),
+                ("Kreis", self.kreis_hinzufuegen),
+                ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen))),
+            ("An einer Funktion", (
+                ("Steigungsdreieck", self.dreieck_hinzufuegen),
+                ("Fläche (Integral)", self.flaeche_hinzufuegen))),
+            ("Winkel", (
+                ("Schnittwinkel mit der x-Achse", self.steigungswinkel_hinzufuegen),
+                ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
+                ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
+                ("Freier Winkel", self.freier_winkel_hinzufuegen))),
+            ("Beschriften und markieren", (
+                ("Text", self.text_hinzufuegen),
+                ("Hilfslinien / Bereich markieren", self.bereich_hinzufuegen))),
+        )
+        for titel, eintraege in gruppen:
+            # eigene Überschrift statt addSection(): die zeigt unter Windows nur einen Strich
+            ueberschrift = QLabel(titel)
+            ueberschrift.setContentsMargins(8, 6, 8, 2)
+            ueberschrift.setStyleSheet("color: palette(highlight); font-weight: bold;")
+            kopf = QWidgetAction(menue)
+            kopf.setDefaultWidget(ueberschrift)
+            kopf.setEnabled(False)  # mit den Pfeiltasten überspringen
+            menue.addAction(kopf)
+            for text, funktion in eintraege:
+                menue.addAction("   " + text, funktion)
+        return menue
+
     def _werkzeugleiste(self) -> None:
         leiste = QToolBar("Datei")
         leiste.setMovable(False)
-        leiste.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        leiste.setIconSize(QSize(24, 24))
         self.addToolBar(leiste)
+        # (Text, Tastenkürzel, Funktion, Symbol) – ohne Symbol steht der Text auf dem Knopf
         aktionen = [
-            ("Neu", QKeySequence.StandardKey.New, self.neu),
-            ("Öffnen …", QKeySequence.StandardKey.Open, self.oeffnen),
-            ("Speichern", QKeySequence.StandardKey.Save, self.speichern),
-            ("Speichern unter …", QKeySequence.StandardKey.SaveAs, self.speichern_unter),
+            ("Neu", QKeySequence.StandardKey.New, self.neu, "neu"),
+            ("Öffnen …", QKeySequence.StandardKey.Open, self.oeffnen, "oeffnen"),
+            ("Speichern", QKeySequence.StandardKey.Save, self.speichern, "speichern"),
+            # nicht StandardKey.SaveAs: dafür gibt es unter Windows kein Kürzel
+            ("Speichern unter …", QKeySequence("Ctrl+Shift+S"), self.speichern_unter, "speichern_unter"),
             None,
-            ("Exportieren …", QKeySequence("Ctrl+E"), self.exportieren),
-            ("Kopieren", QKeySequence("Ctrl+Shift+C"), self.kopieren),
+            ("Rückgängig", QKeySequence.StandardKey.Undo, self.rueckgaengig, "rueckgaengig"),
+            ("Wiederholen", QKeySequence.StandardKey.Redo, self.wiederholen, "wiederholen"),
             None,
-            ("Rückgängig", QKeySequence.StandardKey.Undo, self.rueckgaengig),
-            ("Wiederholen", QKeySequence.StandardKey.Redo, self.wiederholen),
-            None,
-            ("Auto-Zoom", QKeySequence("Ctrl+Shift+A"), self.alles_zeigen),
+            ("Exportieren …", QKeySequence("Ctrl+E"), self.exportieren, None),
+            ("Kopieren", QKeySequence("Ctrl+Shift+C"), self.kopieren, None),
+            ("Auto-Zoom", QKeySequence("Ctrl+Shift+A"), self.alles_zeigen, None),
         ]
+        self._symbol_aktionen: dict[str, QAction] = {}
         for eintrag in aktionen:
             if eintrag is None:
                 leiste.addSeparator()
                 continue
-            text, taste, funktion = eintrag
+            text, taste, funktion, symbol_name = eintrag
             aktion = QAction(text, self)
             aktion.setShortcut(taste)
             aktion.setToolTip(f"{text.rstrip(' …')} ({QKeySequence(taste).toString(QKeySequence.SequenceFormat.NativeText)})")
             aktion.triggered.connect(funktion)
             leiste.addAction(aktion)
+            if symbol_name:
+                self._symbol_aktionen[symbol_name] = aktion
+            leiste.widgetForAction(aktion).setToolButtonStyle(
+                Qt.ToolButtonStyle.ToolButtonIconOnly if symbol_name else Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self._symbole_setzen()
         # Kürzel ohne eigenen Knopf
         for taste, funktion in (("Ctrl+F", self.funktion_hinzufuegen), ("Ctrl+P", self.punkt_hinzufuegen),
                                 ("Ctrl+0", self.vorschau_zuruecksetzen)):
             aktion = QAction(self, shortcut=QKeySequence(taste))
             aktion.triggered.connect(funktion)
             self.addAction(aktion)
+
+    def _symbole_setzen(self) -> None:
+        for name, aktion in self._symbol_aktionen.items():
+            aktion.setIcon(symbol(name, self.palette().color(QPalette.ColorRole.WindowText)))
+
+    def changeEvent(self, event) -> None:  # noqa: N802 – z. B. Wechsel zwischen hellem und dunklem Design
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_symbol_aktionen"):
+            self._symbole_setzen()
 
     def _diagramm_setzen(self, d: Diagramm, pfad: Path | None, auswahl_id: str | None = None,
                          verlauf_neu: bool = True) -> None:
@@ -274,7 +325,8 @@ class Hauptfenster(QMainWindow):
         if verlauf_neu:  # neues Diagramm: Autofokus darf; geöffnete Datei: Bereich ist gewollt
             self._bereich_von_hand = pfad is not None
             self._verworfen: set = set()
-        self.koordinaten = KoordinatenFormular(d)
+        self.koordinaten = KoordinatenFormular(d, offen=self._koordinaten_offen)
+        self.koordinaten.umgeklappt.connect(self._koordinaten_umgeklappt)
         self.koordinaten.geaendert.connect(self._bereich_per_hand)
         self.koordinaten_platz.addWidget(self.koordinaten)
         funktionen = d.funktionen
@@ -288,6 +340,9 @@ class Hauptfenster(QMainWindow):
             self._gespeichert = self._verlauf[0]
             self._markieren(False)
         self.vorschau.zeichnen(d)
+
+    def _koordinaten_umgeklappt(self, offen: bool) -> None:
+        self._koordinaten_offen = offen  # bleibt so, auch wenn das Formular neu gebaut wird (Strg+Z)
 
     def _liste_fuellen(self, auswahl=None) -> None:
         self.liste.blockSignals(True)

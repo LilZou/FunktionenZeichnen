@@ -40,14 +40,17 @@ def element_farbe(e) -> str | None:
     return farbe
 
 
+def _name_latex(name: str) -> str:
+    return name if len(name) == 1 else rf"\mathrm{{{name}}}"
+
+
 def funktions_formel(f: Funktion) -> str | None:
     """f(x) = … als mathtext (mit $), None wenn der Term nicht darstellbar ist."""
     if not isinstance(f.term, str):
         return None
-    name = f.id if len(f.id) == 1 else rf"\mathrm{{{f.id}}}"
+    name = _name_latex(f.id)
     if f.id[0].isupper() and f.term.replace(" ", "") == f"{f.id}(x)":  # Stammfunktion F von f
-        klein = f.id[0].lower() + f.id[1:]
-        klein = klein if len(klein) == 1 else rf"\mathrm{{{klein}}}"
+        klein = _name_latex(f.id[0].lower() + f.id[1:])
         return rf"${name}(x) = \int {klein}(x)\,dx$"
     latex = term_latex(f.term)
     return None if latex is None else f"${name}(x) = {latex}$"
@@ -94,7 +97,16 @@ class Kaertchen(QFrame):
         self.eingabe.textEdited.connect(self._getippt)
         self.eingabe.returnPressed.connect(self.beenden)
         self.eingabe.installEventFilter(self)
-        inhalt.addWidget(self.eingabe)
+        self.name = QLabel()  # „f(x) =“ vor dem Eingabefeld
+        # eigenes Widget: ganz ausgeblendet beeinflusst es die Anordnung im Kärtchen nicht
+        self.eingabe_zeile = QWidget()
+        self.eingabe_zeile.hide()
+        eingabe_zeile = QHBoxLayout(self.eingabe_zeile)
+        eingabe_zeile.setContentsMargins(0, 0, 0, 0)
+        eingabe_zeile.setSpacing(5)
+        eingabe_zeile.addWidget(self.name)
+        eingabe_zeile.addWidget(self.eingabe, 1)
+        inhalt.addWidget(self.eingabe_zeile)
         self.vorschau = QLabel()
         self.vorschau.hide()
         inhalt.addWidget(self.vorschau)
@@ -179,7 +191,13 @@ class Kaertchen(QFrame):
             return
         self._vorher = self.element.term
         self.eingabe.setText(self.element.term)
+        bild = self._bild(f"${_name_latex(self.element.id)}(x) =$")
+        if bild is not None:
+            self.name.setPixmap(bild)
+        else:
+            self.name.setText(f"{self.element.id}(x) =")
         self.anzeige.hide()
+        self.eingabe_zeile.show()
         self.eingabe.show()
         self._vorschau_zeigen(self.element.term)
         self.vorschau.show()
@@ -215,6 +233,7 @@ class Kaertchen(QFrame):
         if not self.bearbeitet():
             return
         self.eingabe.hide()
+        self.eingabe_zeile.hide()
         self.vorschau.hide()
         self.anzeige.show()
         self._fehler = False

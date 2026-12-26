@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -68,3 +69,21 @@ def test_kaertchen_haekchen(fenster):
                  if fenster.liste.item(i).data(0x0100) == "gitter")
     fenster.liste.kaertchen(zeile).haekchen.setChecked(False)
     assert not fenster.d.ist_sichtbar("gitter")
+
+
+def test_funktionsname_vor_der_eingabe(fenster):  # noqa: F811
+    fenster.funktion_hinzufuegen()
+    karte = fenster.liste.kaertchen(fenster.liste.currentRow())
+    assert not karte.eingabe_zeile.isHidden() and not karte.name.pixmap().isNull()
+    karte.beenden()
+    assert karte.eingabe_zeile.isHidden()
+
+
+def test_kaertchen_inhalt_steht_links(fenster):  # noqa: F811
+    fenster.show()
+    fenster.funktion_hinzufuegen()
+    QApplication.processEvents()
+    karten = [fenster.liste.kaertchen(i) for i in range(fenster.liste.count())]
+    stellen = [k.haekchen.x() for k in karten]
+    assert max(stellen) - min(stellen) <= 1  # untereinander (Auswahlrahmen ist 1 Pixel breiter)
+    assert max(stellen) < 60

@@ -639,3 +639,49 @@ def test_schnittwinkel_spitz_und_vier_varianten():
         w.variante = v
         ergebnisse.append(grad())
     assert ergebnisse == [45, 135, 45, 135]  # zuerst der spitze Schnittwinkel
+
+
+def test_werkzeugleiste_symbole_und_texte(fenster):
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QToolBar
+    leiste = fenster.findChild(QToolBar)
+    aktionen = [a for a in leiste.actions() if not a.isSeparator()]
+    assert [a.text().rstrip(" …") for a in aktionen] == [
+        "Neu", "Öffnen", "Speichern", "Speichern unter", "Rückgängig", "Wiederholen",
+        "Exportieren", "Kopieren", "Auto-Zoom"]
+    assert [not a.icon().isNull() for a in aktionen] == [True] * 6 + [False] * 3
+    for a in aktionen:  # ausgeschriebenes Wort und ein Kürzel beim Darüberfahren
+        assert a.toolTip().startswith(a.text().rstrip(" …") + " (") and not a.toolTip().endswith("()")
+    vorher = aktionen[4].icon().cacheKey()
+    dunkel = QPalette(fenster.palette())
+    dunkel.setColor(QPalette.ColorRole.WindowText, QColor("white"))
+    fenster.setPalette(dunkel)
+    assert aktionen[4].icon().cacheKey() != vorher
+
+
+def test_element_menue_gruppen(fenster):
+    aktionen = fenster.knopf_element.menu().actions()
+    koepfe = [a.defaultWidget().text() for a in aktionen if hasattr(a, "defaultWidget")]
+    assert koepfe == ["Punkte und Formen", "An einer Funktion", "Winkel", "Beschriften und markieren"]
+    next(a for a in aktionen if a.text().strip().startswith("Punkt (")).trigger()
+    assert len(fenster.d.punkte) == 1 and fenster.d.punkte[0].auf is None  # ohne Funktion: freier Punkt
+
+
+def test_koordinatensystem_bleibt_eingeklappt(fenster):
+    assert not fenster.koordinaten.klapper.inhalt.isHidden()  # anfangs offen
+    fenster.koordinaten.klapper.knopf.click()
+    fenster.funktion_hinzufuegen()
+    fenster.rueckgaengig()  # baut das Formular neu auf
+    assert fenster.koordinaten.klapper.inhalt.isHidden()
+
+
+def test_griechische_knoepfe_delta_nur_bei_platz(fenster):
+    fenster.show()
+    fenster.freier_winkel_hinzufuegen()
+    zeile = fenster.eigenschaften.widget().griechisch
+    zeile.knoepfe[1].click()
+    assert fenster.eigenschaften.widget().beschriftung.text() == "$\\beta$"
+    zeile.resize(zeile.minimumSizeHint())
+    assert [k.isHidden() for k in zeile.knoepfe] == [False, False, False, True]
+    zeile.resize(zeile.sizeHint())
+    assert not zeile.knoepfe[3].isHidden()

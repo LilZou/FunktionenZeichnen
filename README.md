@@ -35,9 +35,9 @@ Standardformat ist **SVG** (lässt sich z. B. direkt in Word einfügen), außerd
 ```
 
 Links: Koordinatensystem, Ebenenliste als Kärtchen (oben = vorne; am Griff ⋮⋮ ziehen oder ▲ ▼) und die
-Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. „+ Funktion“ und „+ Element“ (Punkt,
-Steigungsdreieck, Schnittwinkel mit der x-Achse, Schnittwinkel zweier Geraden, freier Winkel,
-Einheitskreis, Kreis, Winkel am Kreis, Strecke, Fläche). Funktionen stehen im Kärtchen als echte
+Eigenschaften der gewählten Ebene; rechts die Live-Vorschau. Das Koordinatensystem lässt sich
+einklappen. Über den Ebenen stehen „+ Funktion“ und „+ Element“ (Punkte und Formen, Steigungsdreieck
+und Fläche an einer Funktion, Winkel, Text und Hilfslinien). Funktionen stehen im Kärtchen als echte
 Formel (x², Brüche, Wurzeln); ein Doppelklick öffnet die Eingabe des Terms, darunter erscheint beim
 Tippen gleich die Formel (Enter übernimmt, Esc bricht ab). **Exportieren** speichert SVG (Standard), PDF oder PNG,
 **Kopieren** (Strg+Umschalt+C) legt das Bild maßstabsgetreu in die Zwischenablage, z. B. für Word.
@@ -53,7 +53,7 @@ Funktionen an. Das Untergitter bleibt dabei quadratisch (gleich viele Unterteilu
 Achsen). Gesucht werden Nullstellen, Extrem- und Wendestellen, Polstellen und Ränder der
 Definitionsmenge (`src/funktionen_zeichnen/autofokus.py`). Strg+Z nimmt jede Anpassung zurück.
 
-Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Das Häkchen **π** neben x bzw. y teilt
+Zahlenfelder verstehen auch `pi/2`, `3π/2` oder `sqrt(2)`. Das Häkchen **in π** rechts neben x bzw. y teilt
 die Achse in Vielfachen von π ein. Unter **Erweitert** beim Koordinatensystem: **Bild höchstens
 … × … cm → einpassen** wählt den Maßstab so, dass das Bild in den Platz auf dem Arbeitsblatt passt
 (Gitter bleibt quadratisch; die aktuelle Bildgröße steht darunter), Skala nur in einem Teilbereich

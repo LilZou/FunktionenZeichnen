@@ -6,7 +6,7 @@ import math
 import re
 
 import matplotlib
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -113,18 +114,35 @@ class Formular(QWidget):
 
 # ---------------------------------------------------------------------------- Koordinatensystem
 
-class KoordinatenFormular(Formular):
-    """Immer sichtbar: Bereich und Schrittweite der Achsen."""
+class KoordinatenFormular(QWidget):
+    """Einklappbarer Abschnitt: Bereich und Schrittweite der Achsen."""
 
-    def __init__(self, d: Diagramm):
-        super().__init__("Koordinatensystem")
+    geaendert = Signal()
+    umgeklappt = Signal(bool)  # True = offen
+
+    def __init__(self, d: Diagramm, offen: bool = True):
+        super().__init__()
         self.d = d
+        aussen = QVBoxLayout(self)
+        aussen.setContentsMargins(0, 0, 0, 0)
+        self.klapper = Aufklapper("Koordinatensystem")
+        self.klapper.layout().setContentsMargins(0, 0, 0, 0)
+        self.klapper.knopf.setToolTip("Koordinatensystem ein- oder ausklappen")
+        self.klapper.knopf.setChecked(offen)
+        self.klapper.knopf.toggled.connect(self.umgeklappt)
+        aussen.addWidget(self.klapper)
+        self.form = self.klapper.form
+        self.form.setContentsMargins(0, 0, 0, 0)
         self.felder: list[tuple] = []  # (Feld, Achse, Attribut) – für aktualisieren()
         self.zusatz_felder: list[tuple] = []  # wie felder, aber ZahlFeld/Schalter im Bereich „Erweitert“
         self.cm_felder: list[tuple] = []
         raster = QGridLayout()
-        for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung", "π"]):
+        for spalte, kopf in enumerate(["", "von", "bis", "Schritt", "Unterteilung"]):
             raster.addWidget(QLabel(kopf), 0, spalte)
+        for spalte in (1, 2, 3, 4):
+            raster.setColumnStretch(spalte, 1)
+        raster.setColumnMinimumWidth(5, 6)  # Abstand: „in π“ gehört zur ganzen Achse, nicht zur Unterteilung
+        raster.addWidget(QLabel("in π"), 0, 6, Qt.AlignmentFlag.AlignCenter)
         for zeile, (name, achse) in enumerate((("x", d.x), ("y", d.y)), start=1):
             raster.addWidget(QLabel(f"<i>{name}</i>"), zeile, 0)
             for spalte, attr in enumerate(("start", "ende"), start=1):
@@ -145,7 +163,7 @@ class KoordinatenFormular(Formular):
             pi.setChecked(achse.pi_einheit)
             pi.setToolTip(f"{name}-Achse in Vielfachen von π einteilen (π/2, π, 3π/2 …) – z. B. für Sinus")
             pi.toggled.connect(lambda an, a=achse: self._pi_umschalten(a, an))
-            raster.addWidget(pi, zeile, 5)
+            raster.addWidget(pi, zeile, 6, Qt.AlignmentFlag.AlignCenter)
         self.form.addRow(raster)
 
         schrift = QComboBox()
@@ -209,7 +227,11 @@ class KoordinatenFormular(Formular):
             "verschieden sind (z. B. 1 und 10).<br>"
             "„Skala erst ab 0“ lässt links der y-Achse Platz, z. B. für einen Einheitskreis. "
             "Weitere Zahlen mit Semikolon trennen: pi/4; 3pi/4."))
-        self.aussen.addWidget(erweitert)
+        self.form.addRow(erweitert)
+
+    def _setze(self, objekt, attr, wert) -> None:
+        setattr(objekt, attr, wert)
+        self.geaendert.emit()
 
     def _masse_zeigen(self) -> None:
         try:
@@ -671,6 +693,40 @@ class DreieckFormular(Formular):
         self.form.addRow(label, zeile)
 
 
+class GriechischeKnoepfe(QWidget):
+    """α β γ δ unter dem Textfeld; δ verschwindet, wenn die linke Seite zu schmal ist."""
+
+    gewaehlt = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        zeile = QHBoxLayout(self)
+        zeile.setContentsMargins(0, 0, 0, 0)
+        zeile.setSpacing(4)
+        self.knoepfe = []
+        for name, zeichen in (("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("delta", "δ")):
+            knopf = QPushButton(zeichen)
+            knopf.setFixedWidth(36)
+            knopf.clicked.connect(lambda _=False, n=name: self.gewaehlt.emit(n))
+            zeile.addWidget(knopf)
+            self.knoepfe.append(knopf)
+        zeile.addStretch()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def _breite(self, anzahl: int) -> int:
+        return anzahl * 36 + (anzahl - 1) * 4
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self._breite(3), self.knoepfe[0].sizeHint().height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self._breite(4), self.knoepfe[0].sizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        self.knoepfe[3].setVisible(event.size().width() >= self._breite(4))
+        super().resizeEvent(event)
+
+
 class WinkelFormular(Formular):
     ARTEN = {"steigung": "Schnittwinkel mit der x-Achse", "schnitt": "Schnittwinkel zweier Geraden",
              "frei": "freier Winkel (Scheitel und zwei Punkte)", "kreis": "Winkel am Kreismittelpunkt"}
@@ -714,17 +770,13 @@ class WinkelFormular(Formular):
                 self.form.addRow(label, zeile)
         self.form.addRow(self.fehler)
 
-        zeile = QHBoxLayout()
         self.beschriftung = QLineEdit(w.beschriftung or "")
         self.beschriftung.setPlaceholderText("keine")
         self.beschriftung.textEdited.connect(lambda t: self._setze(w, "beschriftung", t))
-        zeile.addWidget(self.beschriftung, 1)
-        for name, zeichen in (("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("delta", "δ")):
-            knopf = QPushButton(zeichen)
-            knopf.setFixedWidth(28)
-            knopf.clicked.connect(lambda _=False, n=name: self._griechisch(n))
-            zeile.addWidget(knopf)
-        self.form.addRow("Beschriftung", zeile)
+        self.form.addRow("Beschriftung", self.beschriftung)
+        self.griechisch = GriechischeKnoepfe()
+        self.griechisch.gewaehlt.connect(self._griechisch)
+        self.form.addRow("", self.griechisch)
         self.schalter(w, "gradzahl", "Gradzahl anzeigen (auf dem Papier gemessen)")
         erweitert = Aufklapper()
         self.zahl(w, "radius_mm", "Radius", form=erweitert.form, minimum=2, maximum=40, schritt=1, einheit="mm")
