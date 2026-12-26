@@ -63,6 +63,11 @@ die Achse in Vielfachen von π ein. Unter **Erweitert** beim Koordinatensystem: 
 Linie rundherum oder Linien, die ein halbes Kästchen der Unterteilung hinausragen
 (TOML: `rand = "ueberstehend"` unter `[gitter]`).
 
+**Fest: Bildgröße / Kästchengröße** (beim Koordinatensystem): Mit fester Bildgröße lässt sich stufenlos
+zoomen. Mit fester Kästchengröße (z. B. 0,5 cm wie im Heft) springt der Zoom zu runden Schritten
+(1 · 2 · 5 · 10 …); Größe und Anzahl der Kästchen bleiben gleich (TOML: `kaestchen_cm = 0.5`).
+Die Wahl gilt auch für neue Diagramme.
+
 Doppelklick auf den Griff zwischen linker Seite und Vorschau: passende Breite.
 
 **Einheitskreis neben dem Sinusgraphen:** „+ Element → Einheitskreis links der y-Achse“. Der Kreis

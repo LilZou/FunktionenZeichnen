@@ -137,6 +137,8 @@ def als_dict(d: Diagramm) -> dict:
     daten: dict = {"version": VERSION}
     if d.schrift != "serif":
         daten["schrift"] = d.schrift
+    if d.kaestchen_cm:
+        daten["kaestchen_cm"] = d.kaestchen_cm
     daten["ebenen"] = [e if isinstance(e, str) else e.id for e in d.ebenen]
     if d.ausgeblendet:
         daten["ausgeblendet"] = sorted(d.ausgeblendet)
@@ -247,14 +249,18 @@ def aus_dict(daten: dict) -> Diagramm:
     version = daten.get("version", VERSION)
     if version > VERSION:
         raise DateiFehler(f"Die Datei hat Version {version}, dieses Programm kennt nur bis Version {VERSION}")
-    bekannt = {"version", "schrift", "ebenen", "ausgeblendet"} | set(_EINSTELLUNGEN) | set(_ELEMENTE)
+    bekannt = {"version", "schrift", "kaestchen_cm", "ebenen", "ausgeblendet"} | set(_EINSTELLUNGEN) | set(_ELEMENTE)
     fremd = set(daten) - bekannt
     if fremd:
         raise DateiFehler(f"Unbekannte Abschnitte: {', '.join(sorted(fremd))}")
 
     einstellungen = {name.replace("_achse", ""): _baue(klasse, daten[name], f"[{name}]")
                      for name, klasse in _EINSTELLUNGEN.items() if name in daten}
-    d = Diagramm(**einstellungen, schrift=daten.get("schrift", "serif"))
+    kaestchen = daten.get("kaestchen_cm")
+    if kaestchen is not None and (isinstance(kaestchen, bool) or not isinstance(kaestchen, (int, float))
+                                  or not 0.1 <= kaestchen <= 5):
+        raise DateiFehler("kaestchen_cm muss eine Zahl zwischen 0.1 und 5 sein")
+    d = Diagramm(**einstellungen, schrift=daten.get("schrift", "serif"), kaestchen_cm=kaestchen)
     for name in daten.get("ausgeblendet", []):
         if name not in FESTE_EBENEN or name == "gitter":
             raise DateiFehler(f"ausgeblendet: {name!r} geht nicht – erlaubt sind achsen, zahlen, achsentitel")

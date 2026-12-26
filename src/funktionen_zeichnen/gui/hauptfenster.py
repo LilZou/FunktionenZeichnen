@@ -106,7 +106,7 @@ class Hauptfenster(QMainWindow):
     def __init__(self):
         super().__init__()
         self.einstellungen = QSettings("funktionen-zeichnen", "funktionen-zeichnen")
-        self.d: Diagramm = neues_diagramm()
+        self.d: Diagramm = self._neues_diagramm()
         self.pfad: Path | None = None
         self.geaendert = False
         self._koordinaten_offen = True
@@ -223,6 +223,23 @@ class Hauptfenster(QMainWindow):
         self.menue_knopf.setVisible(zu)
         if zu:
             self.menue_knopf.raise_()
+
+    def _neues_diagramm(self) -> Diagramm:
+        """Neues Diagramm mit der zuletzt gewählten festen Kästchengröße (falls gewählt)."""
+        d = neues_diagramm()
+        try:
+            cm = float(self.einstellungen.value("kaestchen_cm", 0) or 0)
+        except (TypeError, ValueError):
+            cm = 0
+        if 0.1 <= cm <= 5:
+            d.kaestchen_cm = cm
+            d.kaestchen_anwenden()
+        return d
+
+    def _groesse_geaendert(self) -> None:
+        self.einstellungen.setValue("kaestchen_cm", self.d.kaestchen_cm or 0)
+        self.vorschau.massstab_vergessen()
+        self._etwas_geaendert()
 
     def _ideale_breite(self) -> None:
         """Doppelklick auf den Griff: linke Seite gerade so breit, dass nichts waagrecht scrollt."""
@@ -343,6 +360,7 @@ class Hauptfenster(QMainWindow):
             self._verworfen: set = set()
             self.vorschau.massstab_vergessen()
         self.koordinaten = KoordinatenFormular(d, offen=self._koordinaten_offen)
+        self.koordinaten.groesse_geaendert.connect(self._groesse_geaendert)
         self.koordinaten.umgeklappt.connect(self._koordinaten_umgeklappt)
         self.koordinaten.geaendert.connect(self._bereich_per_hand)
         self.koordinaten_platz.addWidget(self.koordinaten)
@@ -462,6 +480,9 @@ class Hauptfenster(QMainWindow):
     # ------------------------------------------------------------------ Bearbeiten
 
     def _etwas_geaendert(self) -> None:
+        if self.d.kaestchen_cm:  # Schritt oder Unterteilung geändert: Kästchen bleiben gleich groß
+            self.d.kaestchen_anwenden()
+            self.koordinaten.cm_aktualisieren()
         # alle Einträge auffrischen: Umbenennen von f ändert z. B. auch den Text von g(x) = f(x-2)
         self.liste.blockSignals(True)
         for zeile in range(self.liste.count()):
@@ -540,7 +561,12 @@ class Hauptfenster(QMainWindow):
         vorher = (self.d.x.start, self.d.x.ende, self.d.x.schritt, self.d.y.start, self.d.y.ende, self.d.y.schritt)
         if cm_neu == cm_vorher and vorher == (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt):
             return False
+        teile = [a.schritt / a.subschritt if a.subschritt else None for a in (self.d.x, self.d.y)]
         autofokus.anwenden(self.d, v)
+        if self.d.kaestchen_cm:  # gleich viele Kästchen pro Schritt wie bisher, sonst würde das Bild riesig
+            for achse, n in zip((self.d.x, self.d.y), teile):
+                achse.subschritt = achse.schritt / n if n else None
+            self.d.kaestchen_anwenden()
         try:
             pruefe_groesse(self.d)
         except ValueError:  # z. B. extrem schmale Schritte – lieber nichts ändern
@@ -827,7 +853,7 @@ class Hauptfenster(QMainWindow):
 
     def neu(self) -> None:
         if self._darf_verwerfen():
-            self._diagramm_setzen(neues_diagramm(), None)
+            self._diagramm_setzen(self._neues_diagramm(), None)
 
     def oeffnen(self, pfad: str | Path | None = None) -> None:
         if not pfad:

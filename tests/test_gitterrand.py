@@ -55,3 +55,32 @@ def test_schenkel(an):
     d = aus_dict(als_dict(d))
     züge = [list(l.get_xdata()) for l in d.zeichne().axes[0].lines]
     assert ([3, 0, 2] in züge) == an
+
+
+def graph(d):
+    linie = next(l for l in d.zeichne().axes[0].lines if len(l.get_xdata()) > 100)
+    return linie.get_xdata(), linie.get_clip_on()
+
+
+def test_graph_geht_so_weit_wie_das_gitter():
+    d = Diagramm(x=Achse(-2, 3, subschritt=0.5), y=Achse(-5, 5, subschritt=0.5))
+    f = d.funktion("x")
+    xs, beschnitten = graph(d)
+    assert (xs[0], xs[-1], beschnitten) == (-2, 3, True)
+    d.gitter.rand = "ueberstehend"
+    xs, beschnitten = graph(d)
+    assert (xs[0], xs[-1], beschnitten) == (-2.25, 3.25, False)
+    f.von, f.rand_rechts = -1, "voll"  # festgelegter Anfang und Randpunkt: dort ist Schluss
+    xs, _ = graph(d)
+    assert (xs[0], xs[-1]) == (-1, 3)
+    f.von, f.rand_rechts, f.term = None, None, "3x"
+    ys = next(l for l in d.zeichne().axes[0].lines if len(l.get_xdata()) > 100).get_ydata()
+    assert (min(ys), max(ys)) == pytest.approx((-5.25, 5.25))
+
+
+def test_kaestchen_cm_speichern():
+    d = Diagramm(x=Achse(-5, 5, schritt=2, subschritt=0.5), kaestchen_cm=0.5)
+    assert d.x.cm_pro_schritt == 2 and d.y.cm_pro_schritt == 0.5
+    assert aus_dict(als_dict(d)).kaestchen_cm == 0.5
+    with pytest.raises(ValueError):
+        aus_dict({"kaestchen_cm": "groß"})

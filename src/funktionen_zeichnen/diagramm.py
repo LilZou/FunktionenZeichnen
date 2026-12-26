@@ -458,6 +458,7 @@ class Diagramm:
         gitter: Gitter | None = None,
         achsen: AchsenStil | None = None,
         schrift: str = "serif",
+        kaestchen_cm: float | None = None,
     ):
         self.x = x or Achse()
         self.y = y or Achse()
@@ -468,9 +469,19 @@ class Diagramm:
         self.gitter = gitter or Gitter()
         self.achsen = achsen or AchsenStil()
         self.schrift = schrift
+        # feste Kästchengröße auf dem Papier (None: „cm pro Schritt“ gilt, wie bei den Achsen eingestellt)
+        self.kaestchen_cm = kaestchen_cm
+        self.kaestchen_anwenden()
         # Zeichenreihenfolge von unten nach oben: feste Ebenen (Texte) und eigene Elemente (Objekte)
         self.ebenen: list = list(FESTE_EBENEN)
         self.ausgeblendet: set[str] = set()  # feste Ebenen, die nicht gezeichnet werden (außer "gitter")
+
+    def kaestchen_anwenden(self) -> None:
+        """Bei fester Kästchengröße: cm pro Schritt daraus berechnen (nach jeder Änderung von Schritt
+        oder Unterteilung). Ein Kästchen ist eine Unterteilung, ohne Unterteilung ein ganzer Schritt."""
+        if self.kaestchen_cm:
+            for achse in (self.x, self.y):
+                achse.cm_pro_schritt = round(self.kaestchen_cm * achse.schritt / (achse.subschritt or achse.schritt), 6)
 
     # ------------------------------------------------------------------ Sichtbarkeit
 
@@ -924,21 +935,23 @@ class Diagramm:
     def _bereich(self, ax, b: Bereich, z: float) -> None:
         senkrecht = b.richtung == "senkrecht"
         achse = self.x if senkrecht else self.y
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        rand = (x_a, x_e) if senkrecht else (y_a, y_e)
         werte = [b.von] + ([b.bis] if b.bis is not None else [])
         if b.bis is not None and b.deckkraft > 0:
-            a, e = max(min(werte), achse.start), min(max(werte), achse.ende)
+            a, e = max(min(werte), rand[0]), min(max(werte), rand[1])
             if a < e:
                 if senkrecht:
-                    ax.fill_between([a, e], self.y.start, self.y.ende, color=b.farbe, alpha=b.deckkraft,
-                                    linewidth=0, zorder=z)
+                    ax.fill_between([a, e], y_a, y_e, color=b.farbe, alpha=b.deckkraft,
+                                    linewidth=0, zorder=z, clip_on=False)
                 else:
-                    ax.fill_between([self.x.start, self.x.ende], a, e, color=b.farbe, alpha=b.deckkraft,
-                                    linewidth=0, zorder=z)
+                    ax.fill_between([x_a, x_e], a, e, color=b.farbe, alpha=b.deckkraft,
+                                    linewidth=0, zorder=z, clip_on=False)
         if b.linien:
             for w in werte:
                 if not achse.start <= w <= achse.ende:
                     continue
-                xs, ys = ([w, w], [self.y.start, self.y.ende]) if senkrecht else ([self.x.start, self.x.ende], [w, w])
+                xs, ys = ([w, w], [y_a, y_e]) if senkrecht else ([x_a, x_e], [w, w])
                 ax.plot(xs, ys, color=b.farbe, linewidth=b.staerke_pt, linestyle=b.linienstil, zorder=z + 1,
                         clip_on=False)
 
@@ -986,6 +999,11 @@ class Diagramm:
         # höchstens 3 mm, damit die Pfeilspitzen frei bleiben
         return (min(self.x.subschritt / 2 if sub else self.x.schritt / 4, self._mm_x(3)),
                 min(self.y.subschritt / 2 if sub else self.y.schritt / 4, self._mm_y(3)))
+
+    def _zeichenrand(self) -> tuple[float, float, float, float]:
+        """x von/bis, y von/bis, bis wohin Graphen reichen: so weit wie die Gitterlinien."""
+        ux, uy = self._gitter_ueberstand()
+        return self.x.start - ux, self.x.ende + ux, self.y.start - uy, self.y.ende + uy
 
     def _achsen_lage(self) -> tuple[float, float]:
         """Wo die Achsen liegen: im Ursprung, sonst am Rand des Zeichenbereichs."""
@@ -1109,21 +1127,26 @@ class Diagramm:
         if von >= bis:
             return
         werte = self.werte(f)
-        xs = np.linspace(von, bis, f.punkte)
+        # Ragt das Gitter hinaus, geht der Graph bis dorthin mit – außer er endet vorher oder hat einen Randpunkt
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        g_von = von if f.von is None and f.rand_links else x_a if f.von is None else max(f.von, x_a)
+        g_bis = bis if f.bis is None and f.rand_rechts else x_e if f.bis is None else min(f.bis, x_e)
+        beschnitten = (x_a, y_a) == (self.x.start, self.y.start)  # sonst schneidet matplotlib den Überstand ab
+        xs = np.linspace(g_von, g_bis, f.punkte)
         ys = werte(xs)
 
         # Polstellen: bei riesigen Sprüngen zwischen Nachbarpunkten die Linie unterbrechen
         sprung = np.abs(np.diff(ys)) > 2 * (self.y.ende - self.y.start)
         ys[1:][sprung] = np.nan
 
-        xs, ys = abschneiden(xs, ys, self.y.start, self.y.ende)
+        xs, ys = abschneiden(xs, ys, y_a, y_e)
         ax.plot(xs, ys, color=farbe, linewidth=f.staerke_pt, linestyle=f.linienstil,
-                solid_capstyle="round", zorder=z + 1)
+                solid_capstyle="round", zorder=z + 1, clip_on=beschnitten)
 
         if f.polstellen_linie:
-            for xp in polstellen(f.term, von, bis, funktionen=self.termkontext(), name=f.id):
-                ax.plot([xp, xp], [self.y.start, self.y.ende], color=farbe, linewidth=0.8,
-                        linestyle=(0, (4, 3)), zorder=z)
+            for xp in polstellen(f.term, g_von, g_bis, funktionen=self.termkontext(), name=f.id):
+                ax.plot([xp, xp], [y_a, y_e], color=farbe, linewidth=0.8,
+                        linestyle=(0, (4, 3)), zorder=z, clip_on=beschnitten)
 
         for art, xr in ((f.rand_links, von), (f.rand_rechts, bis)):
             if art is None:
@@ -1167,7 +1190,8 @@ class Diagramm:
 
     def _linienzug(self, ax, xs, ys, z, **stil) -> None:
         """Linie zeichnen, die am Zeichenbereich (plus 1 mm) endet – auch in SVG-Betrachtern ohne clipPath."""
-        rx, ry = self._mm_x(1), self._mm_y(1)
+        ux, uy = self._gitter_ueberstand()
+        rx, ry = max(self._mm_x(1), ux), max(self._mm_y(1), uy)
         xs, ys = abschneiden_rechteck(xs, ys, self.x.start - rx, self.x.ende + rx,
                                       self.y.start - ry, self.y.ende + ry)
         if len(xs):
@@ -1213,10 +1237,11 @@ class Diagramm:
         y1 = self.werte(fl.oben)(xs)
         y2 = self.werte(fl.unten)(xs) if fl.unten is not None else np.zeros_like(xs)
         # selbst auf den Zeichenbereich begrenzen (SVG-Betrachter ohne clipPath)
-        im_x = (xs >= self.x.start) & (xs <= self.x.ende)
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        im_x = (xs >= x_a) & (xs <= x_e)
         if not im_x.any():
             return
-        xs, y1, y2 = xs[im_x], np.clip(y1[im_x], self.y.start, self.y.ende), np.clip(y2[im_x], self.y.start, self.y.ende)
+        xs, y1, y2 = xs[im_x], np.clip(y1[im_x], y_a, y_e), np.clip(y2[im_x], y_a, y_e)
         farbe = fl.farbe or self._farbe(fl.oben)
         ax.fill_between(xs, y1, y2, where=np.isfinite(y1) & np.isfinite(y2), color=farbe,
                         alpha=fl.deckkraft, linewidth=0, zorder=z, clip_on=False)

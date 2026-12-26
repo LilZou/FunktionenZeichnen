@@ -20,6 +20,8 @@ def fenster(tmp_path, monkeypatch):
     QLocale.setDefault(QLocale(QLocale.Language.German, QLocale.Country.Germany))
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     monkeypatch.setattr("PySide6.QtCore.QSettings.value", lambda self, key, default=None: str(tmp_path))
+    # Tests sollen die echten Einstellungen nicht verändern
+    monkeypatch.setattr("PySide6.QtCore.QSettings.setValue", lambda self, key, wert: None)
     f = Hauptfenster()
     f.geaendert = False
     yield f
@@ -735,3 +737,42 @@ def test_winkelknoepfe_rutschen_untereinander(fenster):
     umbruch = fenster.eigenschaften.widget().findChild(UmbruchLayout)
     assert layout is umbruch.itemAt(2).widget()
     assert umbruch.heightForWidth(110) >= 3 * umbruch.heightForWidth(1000)
+
+
+def test_feste_kaestchengroesse(fenster):
+    k = fenster.koordinaten
+    k.fest.setCurrentIndex(1)
+    d, v = fenster.d, fenster.vorschau
+    assert d.kaestchen_cm == 0.5 and d.x.cm_pro_schritt == 1
+    assert not k.cm_felder[0][0].isEnabled()
+    schritte = []
+    for faktor in [1 / 1.2] * 5 + [1.2] * 9:
+        v.diagramm = d
+        v.zoomen(faktor, (0.3, 0.2))
+        schritte.append(d.x.schritt)
+        for a in (d.x, d.y):
+            assert a.cm_pro_schritt * a.subschritt / a.schritt == pytest.approx(0.5)
+            assert a.start / a.subschritt == pytest.approx(round(a.start / a.subschritt))
+        assert d._breite_cm() == pytest.approx(10) and d._hoehe_cm() == pytest.approx(10)
+    assert schritte == pytest.approx([0.5, 0.2, 0.1, 0.05, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20])
+    # kleine Drehungen (Touchpad) sammeln sich zu einer Stufe
+    for _ in range(4):
+        v.zoomen(1.2 ** -0.25, (0, 0))
+    assert d.x.schritt == 10
+    # Unterteilung von Hand: Kästchen bleiben 0,5 cm groß
+    feld = next(f for f, a, n in k.felder if a is d.x and n == "subschritt")
+    feld.setValue(2)
+    assert d.x.cm_pro_schritt == pytest.approx(2.5) and k.cm_felder[0][0].value() == pytest.approx(2.5)
+    fenster.vorschau_zuruecksetzen()
+    assert d.x.cm_pro_schritt == 1
+    d.funktion("100x^2")
+    fenster.alles_zeigen()
+    assert d.y.cm_pro_schritt == 1 and d._hoehe_cm() < 20
+    k.fest.setCurrentIndex(0)
+    assert d.kaestchen_cm is None and k.cm_felder[0][0].isEnabled()
+
+
+def test_feste_kaestchengroesse_gilt_fuer_neue_diagramme(fenster, monkeypatch):
+    monkeypatch.setattr("PySide6.QtCore.QSettings.value", lambda self, key, default=None: "0.5")
+    fenster.neu()
+    assert fenster.d.kaestchen_cm == 0.5 and fenster.koordinaten.fest.currentIndex() == 1

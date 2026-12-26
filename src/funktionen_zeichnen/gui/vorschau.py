@@ -4,6 +4,8 @@ Mausrad: zoomen (um die Mausposition) · Ziehen mit der linken Maustaste: versch
 Beim Zoomen werden die Schrittweiten mit angepasst, damit das Gitter etwa gleich dicht bleibt, und die
 Kästchengröße (cm pro Schritt), damit das Bild gleich groß bleibt – sonst würden Schrift und Linien im
 Verhältnis zum Bild mal größer und mal kleiner.
+Bei fester Kästchengröße (Diagramm.kaestchen_cm) springt der Zoom stattdessen von einer runden Schrittweite
+zur nächsten (1 · 2 · 5 · 10 …): So bleiben Anzahl und Größe der Kästchen und damit auch das Bild gleich.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from .eingaben import PI_SCHRITTE, RUNDE_SCHRITTE
 
 MAX_GROESSE_CM = 150  # größere Diagramme sind fast immer ein Tippfehler (z. B. Schritt 0,01)
 ZOOM_PRO_RASTE = 1.2
+ZOOM_STUFEN = [round(m * 10.0 ** e, 6) for e in range(-3, 5) for m in (1, 2, 5)]  # bei fester Kästchengröße
 
 
 def pruefe_groesse(d: Diagramm) -> None:
@@ -80,6 +83,7 @@ class Vorschau(QWidget):
         self._bereich = (0.0, 1.0, 0.0, 1.0)  # x/y-Bereich, als das Bild gezeichnet wurde
         self._ziehen: tuple | None = None
         self._zoom_basis: dict | None = None
+        self._stufen_rest = 0.0  # noch nicht verbrauchte Drehung des Mausrads (Zoom in Stufen)
         self._massstab: dict | None = None  # Kästchen- und Bildgröße vor dem Zoomen
         self._timer = QTimer(self, singleShot=True, interval=150)
         self._timer.timeout.connect(self.jetzt_zeichnen)
@@ -193,6 +197,13 @@ class Vorschau(QWidget):
         d = self.diagramm
         if d is None:
             return
+        if d.kaestchen_cm:
+            self._stufen_rest += math.log(faktor) / math.log(ZOOM_PRO_RASTE)
+            stufen = int(self._stufen_rest + math.copysign(1e-6, self._stufen_rest))
+            self._stufen_rest -= stufen
+            for _ in range(abs(stufen)):
+                self._zoom_stufe(1 if stufen > 0 else -1, mitte)
+            return
         massstab = self._massstab_merken()
         if self._zoom_basis is None or self._zoom_basis["ausgabe"] != self._bereich_jetzt():
             # neue Zoom-Folge: ungerundeten Bereich und Gitterdichte merken
@@ -232,6 +243,29 @@ class Vorschau(QWidget):
         massstab["cm"], massstab["stand"] = self._cm(d), self._stand(d)
         self.bereich_geaendert.emit()
 
+    def _zoom_stufe(self, richtung: int, mitte: tuple[float, float] | None) -> None:
+        """Nächste runde Schrittweite (+1: herauszoomen); Anzahl und Größe der Kästchen bleiben gleich."""
+        d = self.diagramm
+        neu = []
+        for achse in (d.x, d.y):
+            stufen = PI_SCHRITTE if achse.pi_einheit else ZOOM_STUFEN
+            weitere = [s for s in stufen if (s > achse.schritt * 1.001 if richtung > 0 else s < achse.schritt * 0.999)]
+            if not weitere:
+                return
+            neu.append(weitere[0] if richtung > 0 else weitere[-1])
+        for i, (achse, schritt) in enumerate(zip((d.x, d.y), neu)):
+            verhaeltnis = schritt / achse.schritt
+            m = mitte[i] if mitte else (achse.start + achse.ende) / 2
+            breite = (achse.ende - achse.start) * verhaeltnis
+            achse.schritt = schritt
+            if achse.subschritt:
+                achse.subschritt = round(achse.subschritt * verhaeltnis, 12)
+            if achse.beschriftung_schritt:
+                achse.beschriftung_schritt = round(achse.beschriftung_schritt * verhaeltnis, 12)
+            achse.start = _einrasten(m - (m - achse.start) * verhaeltnis, _feinster(achse))
+            achse.ende = round(achse.start + breite, 10)
+        self.bereich_geaendert.emit()
+
     @staticmethod
     def _cm(d: Diagramm) -> tuple:
         return d.x.cm_pro_schritt, d.y.cm_pro_schritt
@@ -252,6 +286,7 @@ class Vorschau(QWidget):
 
     def massstab_vergessen(self) -> None:  # anderes Diagramm
         self._massstab = self._zoom_basis = None
+        self._stufen_rest = 0.0
 
     def massstab_zuruecksetzen(self, d: Diagramm) -> None:
         """Kästchengröße wieder wie vor dem Zoomen (falls sie seitdem nicht von Hand geändert wurde)."""

@@ -121,6 +121,7 @@ class KoordinatenFormular(QWidget):
 
     geaendert = Signal()
     umgeklappt = Signal(bool)  # True = offen
+    groesse_geaendert = Signal()  # feste Bild- oder Kästchengröße gewählt
 
     def __init__(self, d: Diagramm, offen: bool = True):
         super().__init__()
@@ -173,6 +174,22 @@ class KoordinatenFormular(QWidget):
         schrift.setCurrentIndex(0 if d.schrift == "serif" else 1)
         schrift.currentIndexChanged.connect(lambda i: self._setze(d, "schrift", ["serif", "sans"][i]))
         self.form.addRow("Schrift", schrift)
+
+        groesse_zeile = QHBoxLayout()
+        self.fest = QComboBox()
+        self.fest.addItems(["Bildgröße", "Kästchengröße"])
+        self.fest.setCurrentIndex(1 if d.kaestchen_cm else 0)
+        self.fest.setToolTip("Was beim Zoomen auf dem Papier gleich bleibt:\n"
+                             "Bildgröße: stufenlos zoomen, die Kästchen werden etwas größer oder kleiner\n"
+                             "Kästchengröße: Kästchen wie im Heft, der Zoom springt zu runden Schritten (1, 2, 5, 10 …)")
+        self.kaestchen = Zahl(d.kaestchen_cm or 0.5, minimum=0.1, maximum=5, schritt=0.1, dezimalen=2, einheit="cm")
+        self.kaestchen.setToolTip("Breite eines Kästchens (eine Unterteilung) auf dem Papier")
+        self.kaestchen.setVisible(bool(d.kaestchen_cm))
+        self.fest.currentIndexChanged.connect(self._fest_geaendert)
+        self.kaestchen.valueChanged.connect(self._fest_geaendert)
+        groesse_zeile.addWidget(self.fest, 1)
+        groesse_zeile.addWidget(self.kaestchen)
+        self.form.addRow("Fest", groesse_zeile)
 
         for feld, achse, attr in self.felder:
             feld.pi_anzeige = achse.pi_einheit
@@ -228,6 +245,8 @@ class KoordinatenFormular(QWidget):
         einpassen.setToolTip("Bild so groß wie möglich, aber höchstens Breite × Höhe – Gitter bleibt quadratisch")
         einpassen.clicked.connect(self._einpassen)
         groesse.addWidget(einpassen)
+        self.nur_ohne_feste_kaestchen = [f for f, _ in self.cm_felder] + [self.passen_b, self.passen_h, einpassen]
+        self._cm_sperren()
         erweitert.form.addRow("Bild höchstens", groesse)
         self.masse = hinweis("")
         erweitert.form.addRow(self.masse)
@@ -253,11 +272,25 @@ class KoordinatenFormular(QWidget):
 
     def _einpassen(self) -> None:
         self.d.einpassen(self.passen_b.value(), self.passen_h.value())
+        self.cm_aktualisieren()
+        self.geaendert.emit()
+
+    def cm_aktualisieren(self) -> None:
         for feld, achse in self.cm_felder:
             feld.blockSignals(True)
             feld.setValue(achse.cm_pro_schritt)
             feld.blockSignals(False)
-        self.geaendert.emit()
+
+    def _cm_sperren(self) -> None:
+        """Bei fester Kästchengröße ergeben sich „cm pro Schritt“ und die Bildgröße von selbst."""
+        for feld in self.nur_ohne_feste_kaestchen:
+            feld.setEnabled(not self.d.kaestchen_cm)
+
+    def _fest_geaendert(self, _=None) -> None:
+        self.d.kaestchen_cm = round(self.kaestchen.value(), 3) if self.fest.currentIndex() == 1 else None
+        self.kaestchen.setVisible(bool(self.d.kaestchen_cm))
+        self._cm_sperren()
+        self.groesse_geaendert.emit()
 
     def aktualisieren(self) -> None:
         """Felder nach Zoomen/Verschieben mit der Maus auf den neuen Stand bringen."""
@@ -265,10 +298,7 @@ class KoordinatenFormular(QWidget):
             feld.blockSignals(True)
             feld.setValue(getattr(achse, attr) or 0)
             feld.blockSignals(False)
-        for feld, achse in self.cm_felder:  # Zoomen passt auch die Kästchengröße an
-            feld.blockSignals(True)
-            feld.setValue(achse.cm_pro_schritt)
-            feld.blockSignals(False)
+        self.cm_aktualisieren()  # Zoomen passt auch die Kästchengröße an
         for feld, achse, attr in self.zusatz_felder:
             feld.setText(zahl_oder_pi(getattr(achse, attr)))
 

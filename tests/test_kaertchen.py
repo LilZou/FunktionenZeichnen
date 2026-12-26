@@ -107,3 +107,19 @@ def test_eingabe_zeigt_erst_hilfe_dann_formel_ganz(fenster):  # noqa: F811
         assert karte.vorschau.height() >= karte.vorschau.pixmap().deviceIndependentSize().height() - 1
         assert karte.vorschau.geometry().bottom() < karte.height()
         karte.beenden()
+
+
+def test_klick_auf_fragezeichen_beendet_eingabe_nicht(fenster):  # noqa: F811
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QToolTip
+    fenster.show()
+    fenster.activateWindow()
+    fenster.funktion_hinzufuegen()
+    QApplication.processEvents()
+    karte = fenster.liste.kaertchen(0)
+    assert karte.eingabe.hasFocus()
+    QTest.mouseClick(karte.hilfe_knopf, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert karte.bearbeitet() and karte.eingabe.hasFocus()
+    assert QToolTip.isVisible() and "Stammfunktion" in QToolTip.text()

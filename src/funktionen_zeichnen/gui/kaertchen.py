@@ -122,7 +122,10 @@ class Kaertchen(QFrame):
         eingabe_zeile.addWidget(self.eingabe, 1)
         self.hilfe_knopf = QToolButton(text="?")
         self.hilfe_knopf.setAutoRaise(True)
-        self.hilfe_knopf.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Klick beendet die Eingabe nicht
+        # Der Klick soll die Eingabe nicht beenden: Der Fokus geht an das Eingabefeld, das ihn schon hat.
+        # (Mit NoFocus bekäme ihn die Liste dahinter, und das Eingabefeld würde ihn verlieren.)
+        self.hilfe_knopf.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.hilfe_knopf.setFocusProxy(self.eingabe)
         self.hilfe_knopf.setToolTip(TERM_HILFE)
         self.hilfe_knopf.clicked.connect(lambda: QToolTip.showText(
             self.hilfe_knopf.mapToGlobal(self.hilfe_knopf.rect().bottomLeft()), TERM_HILFE, self.hilfe_knopf))
@@ -280,7 +283,8 @@ class Kaertchen(QFrame):
             if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
                 self.abbrechen()
                 return True
-            if event.type() == QEvent.Type.FocusOut:
+            # Rechtsklick-Menü (Kopieren, Einfügen) nimmt den Fokus nur kurz – weiter bearbeiten
+            if event.type() == QEvent.Type.FocusOut and event.reason() != Qt.FocusReason.PopupFocusReason:
                 self.beenden()
         return super().eventFilter(objekt, event)
 
