@@ -3,6 +3,12 @@
 Ein Programm, mit dem sich Funktionsgraphen für den Mathe- und Physikunterricht
 (Baden-Württemberg) sauber und einfach zeichnen lassen – als Ersatz für MuPAD.
 
+## Herunterladen
+
+Fertige Programme gibt es unter [Releases](https://github.com/LilZou/FunktionenZeichnen/releases/latest),
+für Windows genügt `FunktionenZeichnen.exe` (keine Installation nötig). Den Einstieg erklärt die
+[Kurzanleitung](anleitung/Kurzanleitung.pdf).
+
 Ausführliche Anforderungen: siehe [ProjektInfo.txt](ProjektInfo.txt).
 
 ## Kernanforderungen
