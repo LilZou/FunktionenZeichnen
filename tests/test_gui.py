@@ -469,7 +469,7 @@ def test_strecke_verbindet_zwei_punkte_mit_ueberstrich(fenster):
     assert s.name == f"{p.name}{q.name}" and _haengt_ab(s, p)
     formular = fenster.eigenschaften.widget()
     assert isinstance(formular, StreckeFormular)
-    knopf = next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅")
+    knopf = next(k for k in formular.findChildren(QtWidgets.QCheckBox) if k.text() == "Strich über dem Namen")
     knopf.click()
     assert s.name == rf"$\overline{{{p.name}{q.name}}}$"
     assert lesbar(s.name) == "".join(z + "\u0305" for z in p.name + q.name)
@@ -992,7 +992,7 @@ def test_strichknopf_auch_ohne_namen_und_formel_im_kaertchen(fenster):
     fenster.strecke_hinzufuegen()
     s = fenster.d.strecken[0]
     formular = fenster.eigenschaften.widget()
-    knopf = next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅")
+    knopf = next(k for k in formular.findChildren(QtWidgets.QCheckBox) if k.text() == "Strich über dem Namen")
     feld = next(z for z in formular.findChildren(QtWidgets.QLineEdit) if "AB" in z.placeholderText())
     knopf.click()
     assert knopf.isChecked() and s.name is None
@@ -1003,8 +1003,25 @@ def test_strichknopf_auch_ohne_namen_und_formel_im_kaertchen(fenster):
     t = fenster.d.strecke(art1="an_punkt", bezug1=P, art2="an_punkt", bezug2=Q)
     fenster._diagramm_setzen(fenster.d, None, auswahl_id=t.id, verlauf_neu=False)
     formular = fenster.eigenschaften.widget()
-    next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅").click()
+    next(k for k in formular.findChildren(QtWidgets.QCheckBox) if k.text() == "Strich über dem Namen").click()
     assert t.name == r"$\overline{PQ}$"
     fenster.vektor_hinzufuegen()
     karte = fenster.liste.kaertchen(fenster.liste.currentRow())
     assert karte.wort.text() == "Vektor" and not karte.anzeige.pixmap().isNull()
+
+
+def test_kaertchen_hoehe_folgt_sofort_dem_strich(fenster):
+    """Sonst wird oben im Kärtchen genau der Strich über dem Namen abgeschnitten."""
+    s = fenster.d.strecke(punkt1=(0, 0), punkt2=(1, 1), name="AB")
+    fenster.show()
+    fenster._diagramm_setzen(fenster.d, None, auswahl_id=s.id, verlauf_neu=False)
+    kaestchen = next(k for k in fenster.eigenschaften.widget().findChildren(QtWidgets.QCheckBox)
+                     if k.text() == "Strich über dem Namen")
+    hoehen = []
+    for _ in range(4):
+        kaestchen.click()
+        QtWidgets.QApplication.processEvents()
+        karte = fenster.liste.kaertchen(fenster.liste.currentRow())
+        assert karte.anzeige.height() >= karte.anzeige.pixmap().deviceIndependentSize().height()
+        hoehen.append(fenster.liste.currentItem().sizeHint().height())
+    assert hoehen[0] == hoehen[2] > hoehen[1] == hoehen[3]

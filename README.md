@@ -213,8 +213,8 @@ Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), d
 steht und auf Wunsch auch im Bild. Bei einer x-Achse in Vielfachen von π beschriftet das
 Steigungsdreieck Δx ebenfalls mit π (z. B. π/2).
 Gibt es mindestens zwei Punkte, verbindet „+ Element → Strecke“ die beiden zuletzt gesetzten
-(Endpunkt-Art „an einem Punkt“); die Strecke folgt den Punkten. Der Knopf A̅B̅ schaltet den Strich
-über dem Namen ein und aus (gespeichert als `$\overline{AB}$`).
+(Endpunkt-Art „an einem Punkt“); die Strecke folgt den Punkten. Das Kästchen „Strich über dem
+Namen“ schreibt ihn als A̅B̅ (gespeichert als `$\overline{AB}$`).
 
 **Pfeile und Vektoren:** Eine Strecke kann an einem oder beiden Enden eine Pfeilspitze bekommen
 (`d.strecke(..., pfeil="ende")`, auch `"anfang"` und `"beide"`). „+ Element → Vektor“ zeichnet einen Pfeil

@@ -115,7 +115,7 @@ class Kaertchen(QFrame):
         self.anzeige.setTextFormat(Qt.TextFormat.PlainText)
         self.wort = QLabel()  # z. B. „Vektor“ vor dem Namen als Formel
         self.wort.hide()
-        anzeige_zeile = QHBoxLayout()
+        anzeige_zeile = self.anzeige_zeile = QHBoxLayout()
         anzeige_zeile.setSpacing(5)
         anzeige_zeile.addWidget(self.wort)
         anzeige_zeile.addWidget(self.anzeige, 1)
@@ -207,6 +207,7 @@ class Kaertchen(QFrame):
         self.anzeige.setEnabled(sichtbar or fest)
         self.wort.setStyleSheet(self.anzeige.styleSheet())
         self.wort.setEnabled(sichtbar or fest)
+        self._neu_anordnen()
 
     def setze_ausgewaehlt(self, an: bool) -> None:
         self._ausgewaehlt = an
@@ -316,12 +317,17 @@ class Kaertchen(QFrame):
         else:
             super().mouseDoubleClickEvent(event)
 
-    def _groesse_melden(self) -> None:
-        """Die Liste muss die Zeilenhöhe anpassen (Eingabe + Vorschau sind höher)."""
-        # erst die Anordnung neu berechnen, sonst gilt noch die alte Höhe und die Vorschau wird abgeschnitten
+    def _neu_anordnen(self) -> None:
+        """Anordnung sofort neu berechnen – sonst nennt sizeHint() noch die alte Höhe und oben oder unten
+        fehlt etwas (z. B. der Strich über AB oder die Vorschau)."""
+        self.anzeige_zeile.invalidate()
         self.inhalt.invalidate()
         self.layout().invalidate()
         self.layout().activate()
+
+    def _groesse_melden(self) -> None:
+        """Die Liste muss die Zeilenhöhe anpassen (Eingabe + Vorschau sind höher)."""
+        self._neu_anordnen()
         self.adjustSize()
         eltern = self.parent()
         while eltern is not None and not hasattr(eltern, "kaertchen_groesse"):

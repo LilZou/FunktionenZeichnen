@@ -952,7 +952,7 @@ def name_zeile(formular: Formular, element, platzhalter: str, strecke: bool = Fa
     mit_strich = re.fullmatch(r"\$\\overline\{(.*)\}\$", element.name or "") if strecke else None
     name = QLineEdit(mit_strich.group(1) if mit_strich else element.name or "")
     name.setPlaceholderText(platzhalter)
-    strich = QPushButton("A̅B̅") if strecke else None
+    strich = QCheckBox("Strich über dem Namen") if strecke else None
 
     def uebernehmen():
         t = name.text().strip()
@@ -966,11 +966,9 @@ def name_zeile(formular: Formular, element, platzhalter: str, strecke: bool = Fa
     zeigen.setChecked(element.name_anzeigen)
     zeigen.toggled.connect(lambda an: formular._setze(element, "name_anzeigen", an))
     zeile.addWidget(name, 1)
-    if strich is not None:  # AB → $\overline{AB}$: Schalter, im Feld steht weiter nur AB
-        strich.setCheckable(True)
+    if strich is not None:  # AB → $\overline{AB}$: Kästchen, im Feld steht weiter nur AB
         strich.setChecked(mit_strich is not None)
-        strich.setFixedWidth(40)
-        strich.setToolTip("Strich über dem Namen an/aus – gilt auch für Namen, die danach eingegeben werden")
+        strich.setToolTip("Schreibweise für Strecken, z. B. A̅B̅")
 
         def umschalten():
             if strich.isChecked() and not name.text().strip():  # Name aus den Endpunkten, falls sie Punkte sind
@@ -983,9 +981,10 @@ def name_zeile(formular: Formular, element, platzhalter: str, strecke: bool = Fa
             uebernehmen()
 
         strich.clicked.connect(umschalten)
-        zeile.addWidget(strich)
     zeile.addWidget(zeigen)
     formular.form.addRow("Name", zeile)
+    if strich is not None:
+        formular.form.addRow("", strich)
 
 
 PFEILFORMEN = {"gefüllt": "gefuellt", "offen": "offen"}
