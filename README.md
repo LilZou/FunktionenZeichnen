@@ -200,6 +200,13 @@ Im Integral steht die zuerst gewählte Funktion vorne. „Flächeninhalt berechn
 schreibt bei Bedarf |f(x) − g(x)|; ausgeschaltet wird der Wert des Integrals berechnet, der auch negativ
 oder 0 sein kann (Beschriftung „Integral mit Wert“, ohne „A =“).
 
+**Unter- und Obersumme:** Bei einer Fläche zwischen Funktion und x-Achse lassen sich unter „Darstellung“
+statt der Fläche die Rechtecke der Untersumme, der Obersumme oder beide zeichnen, dazu die Anzahl der
+Streifen. Die Höhen sind der kleinste bzw. größte Funktionswert im Streifen (auch wenn er nicht am Rand
+liegt), Teile unter der x-Achse zählen negativ – dort ragen deshalb die Rechtecke der Untersumme über die
+Kurve hinaus. Beide Summen haben eine eigene Farbe. Das Kärtchen und auf Wunsch die Beschriftung zeigen die
+Werte U_n und O_n. In Python: `d.flaeche(f, 0, 2, streifen="beide", streifen_anzahl=4, beschriftung="summe")`.
+
 **Hilfslinien / Bereich markieren:** senkrechte (x = …) oder waagrechte (y = …) gestrichelte Linien bis
 zum Bildrand, der Bereich dazwischen auf Wunsch eingefärbt (Deckkraft 0 %: nur Linien) – z. B. für
 Bewegungsabschnitte im s-t-Diagramm. **Text:** freier Text an Koordinaten, fest im Bild (mm von links

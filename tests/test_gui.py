@@ -560,7 +560,7 @@ def test_integral_reihenfolge_und_betrag():
     assert d.integral_mit_wert(fl).endswith("= 4{,}5$")
     fl.betrag = False  # Wert des Integrals: negativ, ohne Betrag
     assert "(f(x) - g(x))" in d.integral_text(fl)
-    assert d.integral_mit_wert(fl).endswith("= \u22124{,}5$")
+    assert d.integral_mit_wert(fl).endswith("= {\u2212}4{,}5$")
     fl.beschriftung = "inhalt"  # „A =“ gibt es ohne Betrag nicht
     assert "A" not in d.flaechen_beschriftung(fl)
     s = d.funktion("x^3", id="s")
@@ -1025,3 +1025,39 @@ def test_kaertchen_hoehe_folgt_sofort_dem_strich(fenster):
         assert karte.anzeige.height() >= karte.anzeige.pixmap().deviceIndependentSize().height()
         hoehen.append(fenster.liste.currentItem().sizeHint().height())
     assert hoehen[0] == hoehen[2] > hoehen[1] == hoehen[3]
+
+
+def test_unter_und_obersumme_im_formular(fenster):
+    from PySide6.QtWidgets import QCheckBox, QComboBox
+
+    d = fenster.d
+    d.funktion("-0,5x^2+2", id="f")
+    fenster.summe_hinzufuegen()
+    fl = d.flaechen[0]
+    assert (fl.von, fl.bis, fl.streifen, fl.streifen_anzahl, fl.beschriftung) == (-2, 2, "ober", 10, "")
+    formular = fenster.eigenschaften.widget()
+    boxen = formular.findChildren(QComboBox)
+    darstellung = next(b for b in boxen if b.findText("Untersumme") >= 0)
+    beschriftung = next(b for b in boxen if b.findText("eigener Text") >= 0)
+    betrag = next(k for k in formular.findChildren(QCheckBox) if "Betrag" in k.text())
+    assert betrag.isHidden()
+    karte = fenster.liste.kaertchen(fenster.liste.currentRow())
+    assert not karte.anzeige.pixmap().isNull()
+    beschriftung.setCurrentText("Summe (U, O = …)")
+    assert fl.beschriftung == "summe"
+    darstellung.setCurrentText("Fläche")                        # „U, O = …“ gibt es dann nicht mehr
+    assert fl.beschriftung == "inhalt" and not betrag.isHidden()
+    darstellung.setCurrentText("Untersumme")
+    assert fl.beschriftung == "summe" and beschriftung.currentText().startswith("Summe")
+    d.funktionen[0].term = "1/x"
+    formular.grenzen[0].wert_geaendert.emit(-1.0)
+    assert not formular.meldung.isHidden()
+    fenster.vorschau.jetzt_zeichnen()
+
+
+def test_summe_beginnt_auf_dem_raster(fenster):
+    fenster.d.funktion("-0,5x^2+3")                             # Nullstellen bei ±2,449
+    fenster.summe_hinzufuegen()
+    assert (fenster.d.flaechen[0].von, fenster.d.flaechen[0].bis) == (-2, 2)
+    fenster.flaeche_hinzufuegen()                               # die normale Fläche bleibt genau
+    assert fenster.d.flaechen[1].bis == pytest.approx(6 ** 0.5, abs=1e-6)

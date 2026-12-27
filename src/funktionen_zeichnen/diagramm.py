@@ -16,6 +16,7 @@ from typing import Callable, Literal
 
 import matplotlib
 import numpy as np
+from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 
@@ -285,7 +286,13 @@ class Flaeche:
     # True: Flächeninhalt (Teile unter der x-Achse bzw. unter der anderen Kurve zählen positiv, im Integral
     # steht dann |…|); False: Wert des Integrals – kann negativ oder 0 sein, wenn sich Teile aufheben
     betrag: bool = True
-    # Beschriftung: "" keine, "inhalt" A ≈ 4,5, "integral" ∫ f(x) dx mit Grenzen, "integral_wert" ∫ … = 4,5,
+    # Näherung des Integrals durch Rechtecke (nur zur x-Achse, also ohne `unten`): "" normale Fläche,
+    # "unter" Untersumme, "ober" Obersumme, "beide". Teile unter der x-Achse zählen negativ.
+    streifen: Literal["", "unter", "ober", "beide"] = ""
+    streifen_anzahl: int = 10
+    farbe_unter: str = "#1e8449"  # Rechtecke der Untersumme
+    farbe_ober: str = "#d68910"  # Rechtecke der Obersumme
+    # Beschriftung: "" keine, "summe" U_4 = 3,75 (nur bei Streifen), "inhalt" A ≈ 4,5, "integral" ∫ f(x) dx mit Grenzen, "integral_wert" ∫ … = 4,5,
     # sonst eigener Text
     beschriftung: str = ""
     beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
@@ -293,6 +300,16 @@ class Flaeche:
     beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True
     id: str | None = None
+
+    @property
+    def summe(self) -> str:
+        """Welche Summe gezeichnet wird – zwischen zwei Funktionen gibt es keine."""
+        return self.streifen if self.unten is None else ""
+
+    @property
+    def mit_betrag(self) -> bool:
+        """Flächeninhalt statt Integralwert? Ober- und Untersumme nähern immer den Integralwert an."""
+        return self.betrag and not self.summe
 
 
 @dataclass
@@ -486,6 +503,9 @@ def vektor_formel(name: str) -> str:
 
 def flaechen_text(e: "Flaeche") -> str:
     oben = e.oben.id if e.oben else "?"
+    if e.summe:
+        art = {"unter": "Untersumme", "ober": "Obersumme", "beide": "Unter- und Obersumme"}[e.summe]
+        return f"{art} von {oben} von {zahl_text(e.von)} bis {zahl_text(e.bis)}"
     if e.unten is None:
         return f"Fläche unter {oben} von {zahl_text(e.von)} bis {zahl_text(e.bis)}"
     return f"Fläche zwischen {oben} und {e.unten.id} von {zahl_text(e.von)} bis {zahl_text(e.bis)}"
@@ -1393,6 +1413,9 @@ class Diagramm:
     def _flaeche(self, ax, fl: Flaeche, z: float) -> None:
         if fl.oben is None:
             return
+        if fl.summe:
+            self._streifen(ax, fl, z)
+            return
         von, bis = sorted((fl.von, fl.bis))
         xs = np.linspace(von, bis, 1201)
         y1 = self.werte(fl.oben)(xs)
@@ -1409,6 +1432,9 @@ class Diagramm:
         if fl.schraffur:
             ax.fill_between(xs, y1, y2, where=np.isfinite(y1) & np.isfinite(y2), facecolor="none",
                             edgecolor=farbe, hatch="\\\\\\" if fl.schraffur_umgekehrt else "///", linewidth=0, zorder=z + 1, clip_on=False)
+        self._flaechen_text(ax, fl, xs, y1, y2)
+
+    def _flaechen_text(self, ax, fl: Flaeche, xs, y1, y2) -> None:
         text = self.flaechen_beschriftung(fl)
         if text:
             gewicht = np.nan_to_num(np.abs(y1 - y2))
@@ -1420,10 +1446,131 @@ class Diagramm:
                 ax.text(sx, sy, text, ha="center", va="center", color="black", zorder=10_000, clip_on=False,
                         **self._textstil(fl))
 
+    def _streifen(self, ax, fl: Flaeche, z: float) -> None:
+        """Rechtecke der Unter- bzw. Obersumme. Bei „beide“ liegt das kürzere Rechteck vor dem längeren;
+        gefärbt wird jede Stelle nur einmal, damit sich die Farben nicht mischen."""
+        hoehen = self.streifen_hoehen(fl)
+        if hoehen is None:
+            return
+        grenzen, tief, hoch = hoehen
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        null = np.zeros_like(tief)
+        if fl.summe == "beide":
+            # über der x-Achse ist das Rechteck der Untersumme kürzer, darunter das der Obersumme
+            teile = [(null, np.maximum(tief, 0), fl.farbe_unter), (np.maximum(tief, 0), np.maximum(hoch, 0), fl.farbe_ober),
+                     (np.minimum(hoch, 0), null, fl.farbe_ober), (np.minimum(tief, 0), np.minimum(hoch, 0), fl.farbe_unter)]
+        elif fl.summe == "unter":
+            teile = [(null, tief, fl.farbe_unter)]
+        else:
+            teile = [(null, hoch, fl.farbe_ober)]
+        linien = [(y, farbe) for y, farbe, art in ((hoch, fl.farbe_ober, "ober"), (tief, fl.farbe_unter, "unter"))
+                  if fl.summe in (art, "beide")]
+        links, rechts = np.clip(grenzen[:-1], x_a, x_e), np.clip(grenzen[1:], x_a, x_e)
+        sichtbar = rechts > links
+        for y1, y2, farbe in teile:
+            y1, y2 = np.clip(y1, y_a, y_e), np.clip(y2, y_a, y_e)
+            ecken = [[(a, u), (b, u), (b, o), (a, o)] for a, b, u, o, da in zip(links, rechts, y1, y2, sichtbar)
+                     if da and u != o]
+            if not ecken:
+                continue
+            ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor=farbe, edgecolor="none",
+                                             alpha=fl.deckkraft, zorder=z), autolim=False)
+            if fl.schraffur:
+                ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor="none", edgecolor=farbe,
+                                                 hatch="\\\\\\" if fl.schraffur_umgekehrt else "///", zorder=z + 1),
+                                  autolim=False)
+        breite_mm = (grenzen[1] - grenzen[0]) * self._mm_pro_x()
+        for a, b, i in zip(grenzen[:-1], grenzen[1:], range(len(tief))):
+            # längeres Rechteck zuerst, damit der Rand des kürzeren ganz zu sehen ist
+            for y, farbe in sorted(linien, key=lambda paar: -abs(paar[0][i])):
+                xs, ys = abschneiden_rechteck([a, a, b, b, a], [0, y[i], y[i], 0, 0], x_a, x_e, y_a, y_e)
+                if len(xs):
+                    ax.plot(xs, ys, color=farbe, linewidth=0.8 if breite_mm > 1.5 else 0.3, zorder=z + 2,
+                            solid_joinstyle="miter", clip_on=False)
+        aussen = np.where(np.abs(hoch) >= np.abs(tief), hoch, tief) if fl.summe == "beide" else linien[0][0]
+        self._flaechen_text(ax, fl, (links + rechts)[sichtbar] / 2, np.zeros(int(sichtbar.sum())),
+                            np.clip(aussen[sichtbar], y_a, y_e))
+
+    def streifen_hoehen(self, fl: Flaeche):
+        """(Streifengrenzen, kleinste Werte, größte Werte) von f je Streifen – auch wenn der Hoch- oder
+        Tiefpunkt mitten im Streifen liegt. None, wenn f dort nicht überall definiert oder beschränkt ist."""
+        von, bis = sorted((fl.von, fl.bis))
+        n = max(1, int(fl.streifen_anzahl))
+        if fl.oben is None or not von < bis:
+            return None
+        werte = self.werte(fl.oben)
+        grenzen = np.linspace(von, bis, n + 1)
+        a, b = grenzen[:-1, None], grenzen[1:, None]
+        anteil = np.linspace(0, 1, 201)[None, :]
+
+        def tabelle(links, rechts):
+            xs = links + (rechts - links) * anteil
+            xs[:, -1] = rechts[:, 0]
+            ys = np.array(werte(xs.ravel()), dtype=float).reshape(xs.shape)
+            ys[~np.isfinite(ys)] = np.nan
+            # einzelne Lücke, z. B. sin(x)/x bei 0: Mittel der Nachbarn (eine Polstelle fällt unten auf)
+            innen = np.isnan(ys[:, 1:-1])
+            mittel = (ys[:, :-2] + ys[:, 2:]) / 2
+            ys[:, 1:-1] = np.where(innen, mittel, ys[:, 1:-1])
+            return xs, ys
+
+        def grenzwert(x, richtung):
+            """Einseitiger Grenzwert an einer Lücke am Streifenrand (nan, wenn es keinen gibt, z. B. ln bei 0)."""
+            weite = (bis - von) / n * np.array([1e-4, 1e-6, 1e-8])
+            y = np.array(werte(x + richtung * weite), dtype=float)
+            return y[2] if abs(y[2] - y[1]) <= 0.5 * abs(y[1] - y[0]) + 1e-9 * (1 + abs(y[2])) else math.nan
+
+        xs, ys = tabelle(a, b)
+        for rand, richtung in ((0, 1), (-1, -1)):
+            for i in np.nonzero(np.isnan(ys[:, rand]))[0]:
+                ys[i, rand] = grenzwert(xs[i, rand], richtung)
+        if np.isnan(ys).any():
+            return None
+        # Polstelle genau auf einer Stützstelle: durch Rundung oft eine riesige Zahl statt „unendlich“
+        i, k = np.unravel_index(np.argmax(np.abs(ys)), ys.shape)
+        if math.isnan(grenzwert(xs[i, k], -1 if k == ys.shape[1] - 1 else 1)):
+            return None
+        spanne = 10 * (ys.max() - ys.min()) + 1e-9
+        zeilen = np.arange(n)
+        ergebnis = []
+        for vorzeichen in (-1, 1):  # erst kleinste, dann größte Werte
+            x, y = xs, vorzeichen * ys
+            bester = y.max(axis=1)
+            grob = bester.copy()
+            for _ in range(3):  # um die beste Stelle herum genauer nachsehen
+                i = np.argmax(np.where(np.isnan(y), -np.inf, y), axis=1)
+                x, y = tabelle(x[zeilen, np.maximum(i - 1, 0)][:, None], x[zeilen, np.minimum(i + 1, 200)][:, None])
+                y = vorzeichen * y
+                bester = np.fmax(bester, np.where(np.isnan(y), -np.inf, y).max(axis=1))
+            if np.any(bester - grob > spanne):  # wächst beim Hineinzoomen immer weiter: Polstelle
+                return None
+            ergebnis.append(vorzeichen * bester)
+        return grenzen, ergebnis[0], ergebnis[1]
+
+    def summenwerte(self, fl: Flaeche) -> tuple[float, float] | None:
+        """(Untersumme, Obersumme) oder None, wenn es sie nicht gibt."""
+        hoehen = self.streifen_hoehen(fl)
+        if hoehen is None:
+            return None
+        grenzen, tief, hoch = hoehen
+        breite = (grenzen[-1] - grenzen[0]) / len(tief)
+        return float(tief.sum() * breite), float(hoch.sum() * breite)
+
+    def summen_formeln(self, fl: Flaeche) -> list[str]:
+        """Je nach Auswahl ["U_4 = 3{,}75", "O_4 = 5{,}75"] (ohne $)."""
+        werte = self.summenwerte(fl)
+        if werte is None:
+            return []
+        return [f"{name}_{{{fl.streifen_anzahl}}} {self._wert_formel(wert)}"
+                for name, wert, art in (("U", werte[0], "unter"), ("O", werte[1], "ober"))
+                if fl.summe in (art, "beide")]
+
     def flaechen_beschriftung(self, fl: Flaeche) -> str:
+        if fl.beschriftung == "summe":
+            return "\n".join(f"${s}$" for s in self.summen_formeln(fl)) if fl.summe else ""
         if not fl.beschriftung:
             return ""
-        if fl.beschriftung == "inhalt" and fl.betrag:
+        if fl.beschriftung == "inhalt" and fl.mit_betrag:
             return f"$A {self._wert_formel(self.flaecheninhalt(fl))}$"
         if fl.beschriftung in ("inhalt", "integral_wert"):  # ohne Betrag gibt es kein „A =“
             return self.integral_mit_wert(fl)
@@ -1438,7 +1585,8 @@ class Diagramm:
         if gerundet == 0:
             gerundet = 0.0  # kein „−0“
         zeichen = "=" if abs(wert - gerundet) < 1e-6 * max(1.0, abs(wert)) else r"\approx"
-        return f"{zeichen} {zahl_text(gerundet).replace(',', '{,}')}"
+        # {−}: Vorzeichen, kein Rechenzeichen – sonst setzt mathtext dahinter einen Abstand
+        return f"{zeichen} {zahl_text(gerundet).replace(',', '{,}').replace('−', '{−}')}"
 
     def integralwert(self, fl: Flaeche) -> float:
         """Wert des Integrals von `von` bis `bis` über oben − unten (mit Vorzeichen)."""
@@ -1448,7 +1596,7 @@ class Diagramm:
 
     def integral_mit_wert(self, fl: Flaeche) -> str:
         """∫ … dx = Wert (Flächeninhalt bei Betrag, sonst der Wert des Integrals)."""
-        wert = self.flaecheninhalt(fl) if fl.betrag else self.integralwert(fl)
+        wert = self.flaecheninhalt(fl) if fl.mit_betrag else self.integralwert(fl)
         return self.integral_text(fl)[:-1] + f" {self._wert_formel(wert)}$"
 
     def integral_text(self, fl: Flaeche) -> str:
@@ -1458,7 +1606,7 @@ class Diagramm:
         # Reihenfolge wie ausgewählt; der Betrag steht nur, wo er nötig ist: beim Flächeninhalt, wenn
         # die erste Funktion nicht überall über der zweiten (bzw. über der x-Achse) liegt
         oben, unten = fl.oben.id, (fl.unten.id if fl.unten is not None else None)
-        betrag = fl.betrag and self._lage_der_kurven(fl) != 1
+        betrag = fl.mit_betrag and self._lage_der_kurven(fl) != 1
         if unten is None:
             innen = f"|{oben}(x)|" if betrag else f"{oben}(x)"
         else:

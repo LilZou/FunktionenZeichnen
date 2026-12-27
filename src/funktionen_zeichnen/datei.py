@@ -321,6 +321,11 @@ def aus_dict(daten: dict) -> Diagramm:
                     d.winkel_geometrie(element)
                 if name == "strecke":
                     d.strecken_punkte(element)
+                if name == "flaeche" and element.streifen not in ("", "unter", "ober", "beide"):
+                    raise ValueError(f"streifen: {element.streifen!r} geht nicht – erlaubt sind unter, ober, beide")
+                if name == "flaeche" and not (type(element.streifen_anzahl) is int
+                                              and 1 <= element.streifen_anzahl <= 500):
+                    raise ValueError("streifen_anzahl muss eine ganze Zahl zwischen 1 und 500 sein")
                 if name in ("strecke", "vektor") and not 0 < element.pfeil_mm <= 50:
                     raise ValueError("pfeil_mm muss zwischen 0 und 50 liegen")
                 if name in ("strecke", "vektor") and element.pfeil_stil not in ("gefuellt", "offen"):

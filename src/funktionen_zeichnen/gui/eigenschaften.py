@@ -1381,7 +1381,8 @@ class VektorFormular(Formular):
 
 
 class FlaecheFormular(Formular):
-    BESCHRIFTUNG = {"keine": "", "Flächeninhalt (A ≈ …)": "inhalt", "Integral mit Grenzen": "integral",
+    STREIFEN = {"Fläche": "", "Untersumme": "unter", "Obersumme": "ober", "Unter- und Obersumme": "beide"}
+    BESCHRIFTUNG = {"keine": "", "Summe (U, O = …)": "summe", "Flächeninhalt (A ≈ …)": "inhalt", "Integral mit Grenzen": "integral",
                     "Integral mit Wert (∫ … = …)": "integral_wert", "eigener Text": None}
 
     def __init__(self, d: Diagramm, fl: Flaeche):
@@ -1400,8 +1401,20 @@ class FlaecheFormular(Formular):
             unten.addItem(funktions_text(f), f)
             if f is fl.unten:
                 unten.setCurrentIndex(unten.count() - 1)
-        unten.currentIndexChanged.connect(lambda i: self._setze(fl, "unten", unten.itemData(i)))
+        unten.currentIndexChanged.connect(lambda i: (self._setze(fl, "unten", unten.itemData(i)), streifen_zeigen()))
         self.form.addRow("und", unten)
+
+        darstellung = QComboBox()
+        darstellung.addItems(list(self.STREIFEN))
+        darstellung.setCurrentIndex(list(self.STREIFEN.values()).index(fl.streifen))
+        darstellung.setToolTip("Unter- und Obersumme nähern das Integral durch Rechtecke an.\n"
+                               "Sie gibt es nur zwischen einer Funktion und der x-Achse.")
+        self.form.addRow("Darstellung", darstellung)
+        anzahl = Zahl(fl.streifen_anzahl, minimum=1, maximum=200, schritt=1, dezimalen=0)
+        anzahl.valueChanged.connect(lambda w: (self._setze(fl, "streifen_anzahl", round(w)), streifen_melden()))
+        self.form.addRow("Streifen", anzahl)
+        farbe_ober = self.farbe(fl, "farbe_ober", "Obersumme")
+        farbe_unter = self.farbe(fl, "farbe_unter", "Untersumme")
 
         grenzen = QHBoxLayout()
         self.grenzen = []
@@ -1429,13 +1442,38 @@ class FlaecheFormular(Formular):
         art.addItems(list(self.BESCHRIFTUNG))
         werte = list(self.BESCHRIFTUNG.values())
 
-        def inhalt_erlauben(an: bool) -> None:
-            """„A ≈ …“ gibt es nur beim Flächeninhalt; sonst zum Integral mit Wert wechseln."""
-            art.model().item(1).setEnabled(an)
-            if not an and art.currentIndex() == 1:
-                art.setCurrentIndex(werte.index("integral_wert"))
+        def inhalt_erlauben() -> None:
+            """„A ≈ …“ gibt es nur beim Flächeninhalt, „U, O = …“ nur bei Streifen; sonst passend wechseln."""
+            inhalt, summe = werte.index("inhalt"), werte.index("summe")
+            art.model().item(inhalt).setEnabled(fl.mit_betrag)
+            art.model().item(summe).setEnabled(bool(fl.summe))
+            if art.currentIndex() == inhalt and not fl.mit_betrag:
+                art.setCurrentIndex(summe if fl.summe else werte.index("integral_wert"))
+            elif art.currentIndex() == summe and not fl.summe:
+                art.setCurrentIndex(inhalt if fl.mit_betrag else werte.index("integral_wert"))
 
-        betrag.toggled.connect(inhalt_erlauben)
+        def streifen_melden() -> None:
+            self.meldung.zeigen("Hier ist die Funktion nicht überall definiert oder sie wird unendlich groß – "
+                                "dort gibt es keine Unter- und Obersumme."
+                                if fl.summe and d.streifen_hoehen(fl) is None else None)
+
+        def streifen_zeigen() -> None:
+            darstellung.setEnabled(fl.unten is None)
+            self.form.setRowVisible(anzahl, bool(fl.summe))
+            self.form.setRowVisible(farbe_ober, fl.summe in ("ober", "beide"))
+            self.form.setRowVisible(farbe_unter, fl.summe in ("unter", "beide"))
+            erweitert.form.setRowVisible(farbzeile, not fl.summe)  # die Summen haben eigene Farben
+            self.form.setRowVisible(betrag, not fl.summe)
+            inhalt_erlauben()
+            streifen_melden()
+
+        def darstellung_geaendert(i: int) -> None:
+            fl.streifen = list(self.STREIFEN.values())[i]
+            streifen_zeigen()
+            self.geaendert.emit()
+
+        darstellung.currentIndexChanged.connect(darstellung_geaendert)
+        betrag.toggled.connect(lambda _: inhalt_erlauben())
         eigener = fl.beschriftung not in werte
         art.setCurrentIndex(len(werte) - 1 if eigener else werte.index(fl.beschriftung))
         text = QLineEdit(fl.beschriftung if eigener else "")
@@ -1452,7 +1490,6 @@ class FlaecheFormular(Formular):
         zeile.addWidget(art)
         zeile.addWidget(text, 1)
         self.form.addRow("Beschriftung", zeile)
-        inhalt_erlauben(fl.betrag)
         self.schalter(fl, "schraffur", "schraffieren (gut für Schwarz-Weiß-Druck)")
 
         erweitert = Aufklapper()
@@ -1468,6 +1505,10 @@ class FlaecheFormular(Formular):
         farbzeile.addWidget(farbknopf)
         farbzeile.addStretch()
         erweitert.form.addRow("Farbe", farbzeile)
+        streifen_zeigen()
+        oben.currentIndexChanged.connect(lambda _: streifen_melden())
+        for feld in self.grenzen:
+            feld.wert_geaendert.connect(lambda _: streifen_melden())
         deckkraft = Zahl(fl.deckkraft * 100, minimum=0, maximum=100, schritt=5, dezimalen=0, einheit="%")
         deckkraft.valueChanged.connect(lambda w: self._setze(fl, "deckkraft", w / 100))
         erweitert.form.addRow("Deckkraft", deckkraft)

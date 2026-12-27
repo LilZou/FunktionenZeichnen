@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -284,7 +285,8 @@ class Hauptfenster(QMainWindow):
                 ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen))),
             ("An einer Funktion", (
                 ("Steigungsdreieck", self.dreieck_hinzufuegen),
-                ("Fläche (Integral)", self.flaeche_hinzufuegen))),
+                ("Fläche (Integral)", self.flaeche_hinzufuegen),
+                ("Unter- und Obersumme", self.summe_hinzufuegen))),
             ("Winkel", (
                 ("Schnittwinkel mit der x-Achse", self.steigungswinkel_hinzufuegen),
                 ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
@@ -451,7 +453,10 @@ class Hauptfenster(QMainWindow):
         self.liste.kaertchen_setzen(item, karte)
 
     def _flaechen_formel(self, fl) -> str:
-        """Integral der Fläche mit Flächeninhalt – für das Kärtchen."""
+        """Integral der Fläche mit Flächeninhalt (bzw. Unter- und Obersumme) – für das Kärtchen."""
+        if fl.summe:
+            formeln = self.d.summen_formeln(fl)
+            return "$" + r"\quad ".join(formeln) + "$" if formeln else ""
         if fl.betrag:
             return self.d.integral_text(fl)[:-1] + rf"\quad A {self.d._wert_formel(self.d.flaecheninhalt(fl))}$"
         return self.d.integral_mit_wert(fl)
@@ -815,7 +820,12 @@ class Hauptfenster(QMainWindow):
             formular.text_feld.setFocus()
             formular.text_feld.selectAll()
 
-    def flaeche_hinzufuegen(self) -> None:
+    def summe_hinzufuegen(self) -> None:
+        """Wie eine Fläche, aber mit Grenzen auf dem x-Raster, damit die Streifen gut abzulesen sind.
+        Zunächst nur die Obersumme ohne Beschriftung, damit das Bild ruhig bleibt."""
+        self.flaeche_hinzufuegen(auf_raster=True, streifen="ober", beschriftung_hintergrund=True)
+
+    def flaeche_hinzufuegen(self, auf_raster: bool = False, **einstellungen) -> None:
         """Fläche unter der zuletzt angelegten Funktion – zwischen zwei Nullstellen, falls es sie gibt."""
         funktionen = [f for f in self.d.funktionen if f.sichtbar]
         if not funktionen:
@@ -832,8 +842,13 @@ class Hauptfenster(QMainWindow):
             paare = list(zip(stellen[:-1], stellen[1:]))
             von, bis = min(paare, key=lambda p: abs((p[0] + p[1]) / 2 - mitte))
         else:
-            von, bis = self._runde_stelle(0.3), self._runde_stelle(0.6)
-        self._neues_element(self.d.flaeche(f, round(von, 6), round(bis, 6)))
+            von, bis = self._runde_stelle(0.5 if auf_raster else 0.3), self._runde_stelle(0.9 if auf_raster else 0.6)
+        if auf_raster:
+            innen_von = math.ceil(von / x.schritt - 1e-6) * x.schritt
+            innen_bis = math.floor(bis / x.schritt + 1e-6) * x.schritt
+            if innen_bis > innen_von:
+                von, bis = innen_von, innen_bis
+        self._neues_element(self.d.flaeche(f, round(von, 6), round(bis, 6), **einstellungen))
 
     def _nach_ziehen(self) -> None:
         """Nach Drag & Drop: Reihenfolge der Liste ins Diagramm übernehmen."""

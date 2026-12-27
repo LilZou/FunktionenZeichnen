@@ -46,6 +46,8 @@ _SYMBOL = {"gitter": "#", "achsen": "┼", "zahlen": "123", "achsentitel": "xy"}
 def element_farbe(e) -> str | None:
     if isinstance(e, str):
         return None
+    if isinstance(e, Flaeche) and e.summe:
+        return e.farbe_unter if e.summe == "unter" else e.farbe_ober
     farbe = getattr(e, "farbe", None)
     if farbe is None and isinstance(e, Flaeche) and e.oben is not None:
         farbe = e.oben.farbe
