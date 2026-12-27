@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import Flaeche, Funktion, Steigungsdreieck
+from ..diagramm import Flaeche, Funktion, Steigungsdreieck, Strecke, Vektor, _name_formel, vektor_formel
 from .formel import formel_png, term_latex
 
 KURZHILFE = "z. B.  0,5x^2  ;  sqrt(x)  ;  e^(-x)  ;  sin(x)"
@@ -70,6 +70,15 @@ def funktions_formel(f: Funktion) -> str | None:
     return None if latex is None else f"${name}(x) = {latex}$"
 
 
+def namens_formel(e) -> tuple[str, str] | None:
+    """Vektor und Strecke: Wort davor und Name als Formel, z. B. ("Vektor", "$\\vec{a}$")."""
+    if isinstance(e, Vektor) and e.name:
+        return "Vektor", vektor_formel(e.name)
+    if isinstance(e, Strecke) and e.name:
+        return "Strecke", _name_formel(e.name)
+    return None
+
+
 class Kaertchen(QFrame):
     haken = Signal(bool)          # Sichtbarkeit umgeschaltet
     term_geaendert = Signal(str)  # beim Tippen in der Funktionseingabe
@@ -104,7 +113,13 @@ class Kaertchen(QFrame):
         inhalt.setSpacing(2)
         self.anzeige = QLabel()
         self.anzeige.setTextFormat(Qt.TextFormat.PlainText)
-        inhalt.addWidget(self.anzeige)
+        self.wort = QLabel()  # z. B. „Vektor“ vor dem Namen als Formel
+        self.wort.hide()
+        anzeige_zeile = QHBoxLayout()
+        anzeige_zeile.setSpacing(5)
+        anzeige_zeile.addWidget(self.wort)
+        anzeige_zeile.addWidget(self.anzeige, 1)
+        inhalt.addLayout(anzeige_zeile)
         self.eingabe = QLineEdit()
         self.eingabe.setPlaceholderText("Term, z. B. 0,5x^2 - 2 oder sqrt(x)")
         self.eingabe.hide()
@@ -168,6 +183,7 @@ class Kaertchen(QFrame):
             return
         bild = None
         formel = None
+        wort = ""
         if isinstance(self.element, Funktion):
             formel = funktions_formel(self.element)
         elif self.formel_quelle is not None:
@@ -175,8 +191,12 @@ class Kaertchen(QFrame):
                 formel = self.formel_quelle()
             except Exception:  # z. B. Funktion gerade ungültig: dann der Text
                 formel = None
+        elif (benannt := namens_formel(self.element)) is not None:
+            wort, formel = benannt
         if formel:
             bild = self._bild(formel)
+        self.wort.setText(wort)
+        self.wort.setVisible(bool(wort) and bild is not None)
         if bild is not None:
             self.anzeige.setPixmap(bild)
         else:
@@ -185,6 +205,8 @@ class Kaertchen(QFrame):
         grau = fest or not sichtbar
         self.anzeige.setStyleSheet(f"color: {self._textfarbe(grau)};" + (" font-style: italic;" if fest else ""))
         self.anzeige.setEnabled(sichtbar or fest)
+        self.wort.setStyleSheet(self.anzeige.styleSheet())
+        self.wort.setEnabled(sichtbar or fest)
 
     def setze_ausgewaehlt(self, an: bool) -> None:
         self._ausgewaehlt = an

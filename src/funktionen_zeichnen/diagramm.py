@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
@@ -227,12 +228,46 @@ class Strecke:
     farbe: str = "black"
     staerke_pt: float = 1.0
     linienstil: str = "-"
+    pfeil: Literal["keine", "anfang", "ende", "beide"] = "keine"  # Pfeilspitze an Endpunkt 1, 2 oder beiden
+    pfeil_mm: float = 3.0  # Länge der Pfeilspitze
+    pfeil_stil: Literal["gefuellt", "offen"] = "gefuellt"
     name: str | None = None  # z. B. k oder s_1 – erscheint in der Ebenenliste
     name_anzeigen: bool = False  # Namen auch im Bild zeigen
     beschriftung_versatz: tuple[float, float] = (0.0, 0.0)  # Beschriftung verschieben: mm nach rechts, oben
     beschriftung_groesse_pt: float | None = None  # Schriftgröße der Beschriftung (None: wie die Zahlen)
     beschriftung_hintergrund: bool = False  # weißes Kästchen hinter der Beschriftung
     sichtbar: bool = True  # False: wird nicht gezeichnet (z. B. Ausgangsfunktion f, nur g = f(x-2) zeigen)
+    id: str | None = None
+
+
+@dataclass
+class Vektor:
+    """Vektorpfeil mit Anfangspunkt und Komponenten dx, dy in Einheiten der Achsen.
+
+    Anfang und Ende können an einem Punkt oder am Anfang bzw. an der Spitze eines anderen Vektors sitzen:
+    - nur der Anfang (`bezug`) oder keins von beiden: die Spitze ergibt sich aus dx, dy
+    - auch das Ende (`ende_bezug`): dx, dy ergeben sich aus beiden Enden (z. B. Summenvektor)
+    - Ende gesetzt und `anfang_aus_ende`: dx, dy bleiben, der Anfang ergibt sich aus dem Ende
+    """
+    dx: float = 1.0
+    dy: float = 1.0
+    anfang: tuple[float, float] = (0.0, 0.0)
+    bezug: Punkt | Vektor | None = None  # beginnt an diesem Punkt oder Vektor (statt bei `anfang`)
+    bezug_teil: Literal["spitze", "anfang"] = "spitze"  # bei einem Vektor: an welchem Ende
+    ende_bezug: Punkt | Vektor | None = None  # endet an diesem Punkt oder Vektor
+    ende_teil: Literal["spitze", "anfang"] = "spitze"
+    anfang_aus_ende: bool = False
+    farbe: str = "black"
+    staerke_pt: float = 1.5
+    linienstil: str = "-"
+    pfeil_mm: float = 3.0  # Länge der Pfeilspitze
+    pfeil_stil: Literal["gefuellt", "offen"] = "gefuellt"
+    name: str | None = None  # z. B. a, F_G oder AB – der Pfeil darüber kommt von selbst dazu
+    name_anzeigen: bool = True
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)
+    beschriftung_groesse_pt: float | None = None
+    beschriftung_hintergrund: bool = False
+    sichtbar: bool = True
     id: str | None = None
 
 
@@ -397,10 +432,10 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
-               Kreis: "kreis", Strecke: "strecke", Flaeche: "flaeche", Text: "text", Bereich: "bereich"}
+               Kreis: "kreis", Strecke: "strecke", Vektor: "vektor", Flaeche: "flaeche", Text: "text", Bereich: "bereich"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Punkt: 6, Flaeche: 1, Text: 7, Bereich: 1}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Vektor: 5, Punkt: 6, Flaeche: 1, Text: 7, Bereich: 1}
 
 
 def _rang(e) -> int:
@@ -421,6 +456,8 @@ def ebenen_name(e) -> str:
         return f"Kreis {e.name or e.id}"
     if isinstance(e, Strecke):
         return f"Strecke {e.name or e.id}"
+    if isinstance(e, Vektor):
+        return f"Vektor {e.name or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
     if isinstance(e, Text):
@@ -433,6 +470,18 @@ def ebenen_name(e) -> str:
 def _name_formel(name: str) -> str:
     """Name kursiv wie in der Mathematik: s_1 → $s_1$ (Text mit $ bleibt unverändert)."""
     return name if "$" in name else f"${name}$"
+
+
+def vektor_formel(name: str) -> str:
+    """Name mit Pfeil darüber: a → $\\vec{a}$, F_G → $\\vec{F}_G$, AB → langer Pfeil (Text mit $ bleibt)."""
+    if "$" in name:
+        return name
+    kern, strich, index = name.partition("_")
+    if len(kern) == 1 or re.fullmatch(r"\\[A-Za-z]+", kern):
+        kern = rf"\vec{{{kern}}}"
+    elif kern:
+        kern = rf"\overset{{\longrightarrow}}{{{kern}}}"
+    return f"${kern}{strich}{index}$"
 
 
 def flaechen_text(e: "Flaeche") -> str:
@@ -528,6 +577,10 @@ class Diagramm:
     @property
     def strecken(self) -> list[Strecke]:
         return [e for e in self.ebenen if isinstance(e, Strecke)]
+
+    @property
+    def vektoren(self) -> list[Vektor]:
+        return [e for e in self.ebenen if isinstance(e, Vektor)]
 
     @property
     def flaechen(self) -> list[Flaeche]:
@@ -655,6 +708,13 @@ class Diagramm:
         self.strecken_punkte(s)  # Fehler sofort melden
         self._einfuegen(s)
         return s
+
+    def vektor(self, dx: float, dy: float, anfang=(0.0, 0.0), **einstellungen) -> Vektor:
+        """Vektorpfeil mit den Komponenten dx, dy ab `anfang` (oder ab dem Punkt `bezug`)."""
+        v = Vektor(dx, dy, tuple(anfang), **einstellungen)
+        self.vektor_punkte(v)  # Fehler sofort melden
+        self._einfuegen(v)
+        return v
 
     def flaeche(self, oben: Funktion, von: float, bis: float, unten: Funktion | None = None,
                 **einstellungen) -> Flaeche:
@@ -813,6 +873,50 @@ class Diagramm:
     def strecken_punkte(self, s: Strecke) -> tuple[tuple[float, float], tuple[float, float]]:
         return self._endpunkt(s, 1), self._endpunkt(s, 2)
 
+    def vektor_punkte(self, v: Vektor) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Anfangspunkt und Spitze."""
+        return self._vektor_teil(v, "anfang"), self._vektor_teil(v, "spitze")
+
+    def _vektor_teil(self, v: Vektor, teil: str, unterwegs: frozenset = frozenset()) -> tuple[float, float]:
+        if (id(v), teil) in unterwegs:
+            raise ValueError("Die Vektoren hängen im Kreis voneinander ab")
+        unterwegs |= {(id(v), teil)}
+        aus_ende = v.anfang_aus_ende and v.ende_bezug is not None
+        if teil == "anfang":
+            if aus_ende:
+                x, y = self._vektor_teil(v, "spitze", unterwegs)
+                return x - v.dx, y - v.dy
+            bezug, bezug_teil = v.bezug, v.bezug_teil
+            if bezug is None:
+                return float(v.anfang[0]), float(v.anfang[1])
+        else:
+            bezug, bezug_teil = v.ende_bezug, v.ende_teil
+            if bezug is None:
+                x, y = self._vektor_teil(v, "anfang", unterwegs)
+                return x + v.dx, y + v.dy
+        if isinstance(bezug, Vektor):
+            return self._vektor_teil(bezug, bezug_teil, unterwegs)
+        return self.punkt_lage(bezug)
+
+    def vektor_loesen(self, v: Vektor, von: list) -> None:
+        """Verbindungen zu den Elementen `von` lösen (vor deren Entfernen); der Vektor bleibt, wo er ist."""
+        am_anfang = any(v.bezug is e for e in von)
+        am_ende = any(v.ende_bezug is e for e in von)
+        if not (am_anfang or am_ende):
+            return
+        (x1, y1), (x2, y2) = self.vektor_punkte(v)
+        lage_klar = all(math.isfinite(w) for w in (x1, y1, x2, y2))
+        if am_ende:
+            if lage_klar:
+                v.dx, v.dy = round(x2 - x1, 9), round(y2 - y1, 9)
+            if v.anfang_aus_ende:
+                am_anfang = True
+            v.ende_bezug, v.anfang_aus_ende = None, False
+        if am_anfang:
+            if lage_klar:
+                v.anfang = (round(x1, 9), round(y1, 9))
+            v.bezug = None
+
     # ------------------------------------------------------------------ Skala
 
     def skalenbereich(self, achse: Achse) -> tuple[float, float]:
@@ -884,7 +988,7 @@ class Diagramm:
             "gitter": self._gitter, "achsen": self._achsen,
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
-            Kreis: self._kreis, Strecke: self._strecke, Flaeche: self._flaeche,
+            Kreis: self._kreis, Strecke: self._strecke, Vektor: self._vektor, Flaeche: self._flaeche,
             Text: self._text, Bereich: self._bereich,
         }
         for nummer, e in enumerate(self.ebenen):
@@ -1191,12 +1295,15 @@ class Diagramm:
 
     # ------------------------------------------------------------------ Zusätze
 
-    def _linienzug(self, ax, xs, ys, z, **stil) -> None:
-        """Linie zeichnen, die am Zeichenbereich (plus 1 mm) endet – auch in SVG-Betrachtern ohne clipPath."""
+    def _linienrand(self) -> tuple[float, float, float, float]:
+        """x von/bis, y von/bis, bis wohin Linien reichen: 1 mm über den Zeichenbereich bzw. so weit wie das Gitter."""
         ux, uy = self._gitter_ueberstand()
         rx, ry = max(self._mm_x(1), ux), max(self._mm_y(1), uy)
-        xs, ys = abschneiden_rechteck(xs, ys, self.x.start - rx, self.x.ende + rx,
-                                      self.y.start - ry, self.y.ende + ry)
+        return self.x.start - rx, self.x.ende + rx, self.y.start - ry, self.y.ende + ry
+
+    def _linienzug(self, ax, xs, ys, z, **stil) -> None:
+        """Linie zeichnen, die am Zeichenbereich (plus 1 mm) endet – auch in SVG-Betrachtern ohne clipPath."""
+        xs, ys = abschneiden_rechteck(xs, ys, *self._linienrand())
         if len(xs):
             ax.plot(xs, ys, zorder=z, clip_on=False, **stil)
 
@@ -1215,22 +1322,73 @@ class Diagramm:
                 self._text_neben(ax, px, py, _name_formel(k.name), "oben rechts", k.farbe, z + 2, 1.0, element=k)
 
     def _strecke(self, ax, s: Strecke, z: float) -> None:
-        (x1, y1), (x2, y2) = self.strecken_punkte(s)
-        self._linienzug(ax, [x1, x2], [y1, y2], z, color=s.farbe, linewidth=s.staerke_pt,
-                        linestyle=s.linienstil, solid_capstyle="round")
-        if s.name and s.name_anzeigen:  # Name neben die Mitte, senkrecht zur Strecke (auf dem Papier)
-            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-            if self._im_bereich(mx, my):
-                dx, dy = (x2 - x1) * self._mm_pro_x(), (y2 - y1) * self._mm_pro_y()
-                laenge = math.hypot(dx, dy) or 1.0
-                nx, ny = -dy / laenge, dx / laenge
-                if ny < 0 or (ny == 0 and nx > 0):
-                    nx, ny = -nx, -ny  # Seite oberhalb bzw. links der Strecke
-                tx, ty = self._verschoben(s, mx + self._mm_x(2.2 * nx), my + self._mm_y(2.2 * ny))
-                ax.text(tx, ty, _name_formel(s.name),
-                        ha="right" if nx < -0.35 else "left" if nx > 0.35 else "center",
-                        va="bottom" if ny > 0.35 else "top" if ny < -0.35 else "center",
-                        color=s.farbe, zorder=z + 1, clip_on=False, **self._textstil(s))
+        p1, p2 = self.strecken_punkte(s)
+        self._pfeillinie(ax, s, p1, p2, z, s.pfeil in ("anfang", "beide"), s.pfeil in ("ende", "beide"))
+        if s.name and s.name_anzeigen:
+            self._text_an_linie(ax, s, p1, p2, _name_formel(s.name), z + 2)
+
+    def _vektor(self, ax, v: Vektor, z: float) -> None:
+        p1, p2 = self.vektor_punkte(v)
+        self._pfeillinie(ax, v, p1, p2, z, False, True)
+        if v.name and v.name_anzeigen:
+            self._text_an_linie(ax, v, p1, p2, vektor_formel(v.name), z + 2)
+
+    def _pfeillinie(self, ax, e, p1, p2, z: float, spitze1: bool, spitze2: bool) -> None:
+        """Gerade Linie von p1 nach p2 mit Pfeilspitzen. Die Linie endet innerhalb der Spitze, damit
+        diese genau im Endpunkt spitz zuläuft; Spitzen außerhalb des Bildes entfallen."""
+        ax_mm, ay_mm = self._mm_pro_x(), self._mm_pro_y()
+        dx, dy = (p2[0] - p1[0]) * ax_mm, (p2[1] - p1[1]) * ay_mm  # auf dem Papier
+        gesamt = math.hypot(dx, dy)
+        x_von, x_bis, y_von, y_bis = self._linienrand()
+        enden = [p1, p2]
+        if gesamt > 1e-9 and math.isfinite(gesamt):
+            ex, ey = dx / gesamt, dy / gesamt
+            laenge = min(e.pfeil_mm, gesamt / (2.2 if spitze1 and spitze2 else 1.1))
+            offen = e.pfeil_stil == "offen"
+            staerke_mm = e.staerke_pt * 25.4 / 72
+            # Breite wie bei den Achsen (2,2 mm auf 3 mm), bei dicken Linien breiter als die Linie
+            halb = max(0.367 * laenge, 1.25 * staerke_mm * laenge / e.pfeil_mm)
+            # offene Spitze: um die Dicke der beiden Striche zurück, damit sie genau im Endpunkt endet
+            zurueck = min(staerke_mm / 2 * math.hypot(laenge, halb) / halb, 0.8 * laenge) if offen else 0.0
+            for i, an, richtung in ((0, spitze1, -1), (1, spitze2, 1)):
+                px, py = enden[i]
+                if not an or not (x_von <= px <= x_bis and y_von <= py <= y_bis):
+                    continue
+                ux, uy = richtung * ex, richtung * ey
+                ecken = [(px, py)] + [(px + (-laenge * ux - q * halb * uy) / ax_mm,
+                                       py + (-laenge * uy + q * halb * ux) / ay_mm) for q in (1, -1)]
+                if offen:
+                    enden[i] = (px - zurueck * ux / ax_mm, py - zurueck * uy / ay_mm)
+                    vx, vy = enden[i][0] - px, enden[i][1] - py  # ganze Spitze verschieben, Winkel bleibt
+                    ax.plot([ecken[1][0] + vx, enden[i][0], ecken[2][0] + vx],
+                            [ecken[1][1] + vy, enden[i][1], ecken[2][1] + vy],
+                            color=e.farbe, linewidth=e.staerke_pt, solid_joinstyle="miter",
+                            solid_capstyle="butt", clip_on=False, zorder=z + 1)
+                    continue
+                ax.add_patch(Polygon(ecken, closed=True, facecolor=e.farbe, edgecolor="none", linewidth=0,
+                                     clip_on=False, zorder=z + 1))
+                enden[i] = (px - 0.8 * laenge * ux / ax_mm, py - 0.8 * laenge * uy / ay_mm)
+        (x1, y1), (x2, y2) = enden
+        ohne_spitze = not (spitze1 or spitze2)
+        self._linienzug(ax, [x1, x2], [y1, y2], z, color=e.farbe, linewidth=e.staerke_pt,
+                        linestyle=e.linienstil, solid_capstyle="round" if ohne_spitze else "butt")
+
+    def _text_an_linie(self, ax, e, p1, p2, text: str, z: float) -> None:
+        """Name neben die Mitte, senkrecht zur Linie (auf dem Papier)."""
+        (x1, y1), (x2, y2) = p1, p2
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        if not self._im_bereich(mx, my):
+            return
+        dx, dy = (x2 - x1) * self._mm_pro_x(), (y2 - y1) * self._mm_pro_y()
+        laenge = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / laenge, dx / laenge
+        if ny < 0 or (ny == 0 and nx > 0):
+            nx, ny = -nx, -ny  # Seite oberhalb bzw. links der Linie
+        tx, ty = self._verschoben(e, mx + self._mm_x(2.2 * nx), my + self._mm_y(2.2 * ny))
+        ax.text(tx, ty, text,
+                ha="right" if nx < -0.35 else "left" if nx > 0.35 else "center",
+                va="bottom" if ny > 0.35 else "top" if ny < -0.35 else "center",
+                color=e.farbe, zorder=z, clip_on=False, **self._textstil(e))
 
     def _flaeche(self, ax, fl: Flaeche, z: float) -> None:
         if fl.oben is None:

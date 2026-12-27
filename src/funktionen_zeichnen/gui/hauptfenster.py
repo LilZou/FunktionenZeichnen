@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (
 
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import (Achse, Bereich, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
-                        _gerade_m_b, flaechen_text, zahl_text)
+from ..diagramm import (Achse, Bereich, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
+                        FARBEN, _gerade_m_b, flaechen_text, zahl_text)
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
@@ -67,6 +67,7 @@ def lesbar(text: str | None) -> str:
         return ""
     # \overline{AB} → A̅B̅ (Strich über jedem Zeichen)
     text = re.sub(r"\\overline\{([^}]*)\}", lambda m: "".join(z + "\u0305" for z in m.group(1)), text)
+    text = re.sub(r"\\vec(?![a-zA-Z])|\\overset\{\\(?:long)?rightarrow\}", "", text)
     text = re.sub(r"\\([a-zA-Z]+)", lambda m: _GRIECHISCH.get(m.group(1), m.group(1)), text)
     return text.replace("$", "").replace("{", "").replace("}", "")
 
@@ -90,6 +91,8 @@ def anzeige_name(e) -> str:
         return f"Kreis {lesbar(e.name) or e.id}"
     if isinstance(e, Strecke):
         return f"Strecke {lesbar(e.name) or e.id}"
+    if isinstance(e, Vektor):
+        return f"Vektor {lesbar(e.name) or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
     if isinstance(e, Text):
@@ -138,7 +141,7 @@ class Hauptfenster(QMainWindow):
         self.knopf_funktion.setStyleSheet(_HAUPTKNOPF)
         self.knopf_funktion.clicked.connect(self.funktion_hinzufuegen)
         self.knopf_element = QPushButton("+  Element")
-        self.knopf_element.setToolTip("Punkt, Strecke, Winkel, Fläche, Text …")
+        self.knopf_element.setToolTip("Punkt, Strecke, Vektor, Winkel, Fläche, Text …")
         self.knopf_element.setMenu(self._element_menue())
         hinzufuegen = QHBoxLayout()
         for k in (self.knopf_funktion, self.knopf_element):
@@ -275,7 +278,8 @@ class Hauptfenster(QMainWindow):
         gruppen = (
             ("Punkte und Formen", (
                 ("Punkt (frei oder auf einer Funktion)", self.punkt_hinzufuegen),
-                ("Strecke", self.strecke_hinzufuegen),
+                ("Strecke (auch mit Pfeilspitze)", self.strecke_hinzufuegen),
+                ("Vektor", self.vektor_hinzufuegen),
                 ("Kreis", self.kreis_hinzufuegen),
                 ("Einheitskreis links der y-Achse", self.einheitskreis_hinzufuegen))),
             ("An einer Funktion", (
@@ -788,6 +792,16 @@ class Hauptfenster(QMainWindow):
             s = self.d.strecke(punkt1=(x1, 0.0), punkt2=(x2, self.d.y.schritt))
         self._neues_element(s)
 
+    def vektor_hinzufuegen(self) -> None:
+        d = self.d
+        vergeben = {v.name for v in d.vektoren}
+        name = next((n for n in "abcdeuvw" if n not in vergeben), None)
+        nummer = len(d.vektoren)
+        dx, dy = ((2, 1), (-1, 2), (-2, -1), (1, -2))[nummer % 4]  # neue Vektoren nicht genau übereinander
+        mitte = (self._runde_stelle(0.5), round((d.y.start + d.y.ende) / 2 / d.y.schritt) * d.y.schritt)
+        self._neues_element(d.vektor(dx * d.x.schritt, dy * d.y.schritt, mitte, name=name,
+                                     farbe=FARBEN[(len(d.funktionen) + nummer) % len(FARBEN)]))
+
     def bereich_hinzufuegen(self) -> None:
         """Zwei senkrechte Hilfslinien mit leicht eingefärbtem Bereich dazwischen."""
         self._neues_element(self.d.bereich(self._runde_stelle(0.3), self._runde_stelle(0.6)))
@@ -836,7 +850,10 @@ class Hauptfenster(QMainWindow):
         e = self._element(self.liste.currentRow())
         if e is None or isinstance(e, str):
             return
-        abhaengige = [a for a in self.d.ebenen if _haengt_ab(a, e)]
+        weg = [e]  # auch mittelbar Abhängige, z. B. Funktion → Punkt darauf → Strecke an diesem Punkt
+        for w in weg:
+            weg += [a for a in self.d.ebenen if _haengt_ab(a, w) and not any(a is x for x in weg)]
+        abhaengige = weg[1:]
         if abhaengige:
             namen = "\n".join("• " + anzeige_name(a) for a in abhaengige)
             antwort = QMessageBox.question(
@@ -844,7 +861,8 @@ class Hauptfenster(QMainWindow):
                                 "Diese Elemente ebenfalls entfernen?")
             if antwort != QMessageBox.StandardButton.Yes:
                 return
-        weg = [e, *abhaengige]
+        for v in self.d.vektoren:  # Vektoren bleiben stehen, nur die Verbindung wird gelöst
+            self.d.vektor_loesen(v, weg)
         self.d.ebenen = [a for a in self.d.ebenen if not any(a is w for w in weg)]
         zeile = min(self.liste.currentRow(), len(self.d.ebenen) - 1)
         self._liste_fuellen(auswahl=self._element(zeile))

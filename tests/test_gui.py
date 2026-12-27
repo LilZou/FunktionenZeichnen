@@ -897,3 +897,114 @@ def test_menue_knopf_im_dunklen_design_sichtbar(fenster):
         assert werte[len(werte) // 2] > 200 and werte[0] < 90  # dunkle Striche auf hellem Grund
     finally:
         app.setPalette(alt)
+
+
+def test_vektor_formular_komponenten_laenge_und_punkt(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import VektorFormular
+
+    d = fenster.d
+    P = d.punkt(1, 2, name="P")
+    fenster.vektor_hinzufuegen()
+    v = d.vektoren[0]
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, VektorFormular) and v.name == "a"
+    formular._komponente_aendern(0, 3)
+    formular._komponente_aendern(1, 4)
+    assert formular.laenge.value() == pytest.approx(5)
+    formular.winkel.setValue(90)
+    assert (v.dx, v.dy) == (0, pytest.approx(5))
+    assert [f.text() for f in formular.komponenten] == ["0", "5"]
+    formular.beginn.setCurrentIndex(1)
+    assert v.bezug is P and formular.anfang_zeile.isHidden()
+    formular.beginn.setCurrentIndex(0)                         # wieder frei: Lage bleibt
+    assert v.bezug is None and v.anfang == (1, 2)
+    fenster.vektor_hinzufuegen()
+    assert d.vektoren[1].name == "b"
+    fenster.vorschau.jetzt_zeichnen()
+
+
+def test_strecke_pfeilspitze_im_formular(fenster):
+    fenster.strecke_hinzufuegen()
+    formular = fenster.eigenschaften.widget()
+    from PySide6.QtWidgets import QComboBox
+    feld = next(c for c in formular.findChildren(QComboBox) if c.findText("an beiden Enden") >= 0)
+    feld.setCurrentText("an beiden Enden")
+    assert fenster.d.strecken[0].pfeil == "beide"
+
+
+def test_vektoren_aneinander_haengen_und_loesen(fenster):
+    d = fenster.d
+    a = d.vektor(2, 1, name="a")
+    b = d.vektor(-1, 2, name="b")
+    fenster.vektor_hinzufuegen()
+    c = d.vektoren[2]
+    fenster._diagramm_setzen(d, None, auswahl_id=b.id, verlauf_neu=False)
+    formular = fenster.eigenschaften.widget()
+    formular.beginn.setCurrentText("an der Spitze von a")
+    assert d.vektor_punkte(b) == ((2, 1), (1, 3))
+
+    fenster._diagramm_setzen(d, None, auswahl_id=c.id, verlauf_neu=False)   # c = a + b
+    formular = fenster.eigenschaften.widget()
+    formular.beginn.setCurrentText("am Anfang von a")
+    formular.schluss.setCurrentText("an der Spitze von b")
+    assert d.vektor_punkte(c) == ((0, 0), (1, 3))
+    assert not formular.laenge.isEnabled() and [f.text() for f in formular.komponenten] == ["1", "3"]
+    a.dx = 3
+    assert d.vektor_punkte(c) == ((0, 0), (2, 3))
+
+    formular.schluss.setCurrentIndex(0)                         # lösen: c bleibt stehen
+    assert d.vektor_punkte(c) == ((0, 0), (2, 3)) and formular.laenge.isEnabled()
+    formular.schluss.setCurrentText("am Anfang von b")          # nur mit der Spitze anhängen, Komponenten behalten
+    formular._komponente_aendern(0, 9)                          # (ohne Wirkung, solange beide Enden fest sind)
+    c.dx, c.dy = 1, 1
+    formular.beginn.setCurrentText("ergibt sich aus der Spitze")
+    dx, dy = c.dx, c.dy
+    a.dx = 5
+    assert d.vektor_punkte(c) == ((5 - dx, 1 - dy), (5, 1))
+
+    fenster._diagramm_setzen(d, None, auswahl_id=a.id, verlauf_neu=False)
+    formular = fenster.eigenschaften.widget()                   # a darf nicht an b hängen, b hängt schon an a
+    texte = [formular.beginn.itemText(i) for i in range(formular.beginn.count())]
+    assert "an der Spitze von b" not in texte and "frei (x und y)" in texte
+    lage_b = d.vektor_punkte(b)
+    fenster.entfernen()                                         # ohne Rückfrage: b und c bleiben stehen
+    assert d.vektoren == [b, c] and d.vektor_punkte(b) == lage_b and b.bezug is None
+    fenster.vorschau.jetzt_zeichnen()
+
+
+def test_entfernen_nimmt_auch_mittelbar_abhaengige_mit(fenster, monkeypatch):
+    from funktionen_zeichnen.datei import aus_dict, als_dict
+    d = fenster.d
+    f = d.funktion("x")
+    P = d.punkt(1, auf=f, name="P")
+    d.strecke(art1="an_punkt", bezug1=P, punkt2=(0, 3))
+    v = d.vektor(1, 1, bezug=P)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    fenster._diagramm_setzen(d, None, auswahl_id=f.id, verlauf_neu=False)
+    fenster.entfernen()
+    assert not d.funktionen and not d.punkte and not d.strecken
+    assert v.bezug is None and v.anfang == (1, 1)
+    aus_dict(als_dict(d))
+
+
+def test_strichknopf_auch_ohne_namen_und_formel_im_kaertchen(fenster):
+    fenster.strecke_hinzufuegen()
+    s = fenster.d.strecken[0]
+    formular = fenster.eigenschaften.widget()
+    knopf = next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅")
+    feld = next(z for z in formular.findChildren(QtWidgets.QLineEdit) if "AB" in z.placeholderText())
+    knopf.click()
+    assert knopf.isChecked() and s.name is None
+    feld.setText("CD")
+    feld.textEdited.emit("CD")
+    assert s.name == r"$\overline{CD}$" and feld.text() == "CD"
+    P, Q = fenster.d.punkt(1, 1, name="P"), fenster.d.punkt(2, 2, name="Q")
+    t = fenster.d.strecke(art1="an_punkt", bezug1=P, art2="an_punkt", bezug2=Q)
+    fenster._diagramm_setzen(fenster.d, None, auswahl_id=t.id, verlauf_neu=False)
+    formular = fenster.eigenschaften.widget()
+    next(k for k in formular.findChildren(QtWidgets.QPushButton) if k.text() == "A̅B̅").click()
+    assert t.name == r"$\overline{PQ}$"
+    fenster.vektor_hinzufuegen()
+    karte = fenster.liste.kaertchen(fenster.liste.currentRow())
+    assert karte.wort.text() == "Vektor" and not karte.anzeige.pixmap().isNull()

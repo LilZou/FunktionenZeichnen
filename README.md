@@ -213,8 +213,16 @@ Strecken und Kreise können einen **Namen** bekommen (z. B. `s_1`, `AB`, `k`), d
 steht und auf Wunsch auch im Bild. Bei einer x-Achse in Vielfachen von π beschriftet das
 Steigungsdreieck Δx ebenfalls mit π (z. B. π/2).
 Gibt es mindestens zwei Punkte, verbindet „+ Element → Strecke“ die beiden zuletzt gesetzten
-(Endpunkt-Art „an einem Punkt“); die Strecke folgt den Punkten. Der Knopf A̅B̅ schreibt den Namen
-als `$\overline{AB}$`.
+(Endpunkt-Art „an einem Punkt“); die Strecke folgt den Punkten. Der Knopf A̅B̅ schaltet den Strich
+über dem Namen ein und aus (gespeichert als `$\overline{AB}$`).
+
+**Pfeile und Vektoren:** Eine Strecke kann an einem oder beiden Enden eine Pfeilspitze bekommen
+(`d.strecke(..., pfeil="ende")`, auch `"anfang"` und `"beide"`). „+ Element → Vektor“ zeichnet einen Pfeil
+aus Anfang und Komponenten; Länge und Winkel lassen sich ebenfalls eingeben. Anfang und Spitze können
+auch an einem Punkt oder am Anfang bzw. an der Spitze eines anderen Vektors sitzen und gehen dann mit
+(z. B. Summenvektor: Anfang am Anfang von a, Spitze an der Spitze von b). Pfeilspitzen gefüllt oder offen.
+Beim Namen kommt der Pfeil von selbst dazu (`a`, `F_G`, `AB`). In Python: `d.vektor(3, 2, (1, 1), name="a")`,
+`d.vektor(1, 2, bezug=a, name="b")`.
 
 Jede Beschriftung lässt sich unter **Erweitert** nachjustieren: verschieben (mm nach rechts/oben),
 Schriftgröße und ein optionaler weißer Hintergrund.

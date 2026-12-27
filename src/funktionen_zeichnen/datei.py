@@ -42,6 +42,7 @@ from .diagramm import (
     Steigungsdreieck,
     Strecke,
     Text,
+    Vektor,
     Winkel,
     pi_text,
 )
@@ -53,10 +54,10 @@ VERSION = 1
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
 # Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
 _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
-             "winkel": Winkel, "strecke": Strecke, "flaeche": Flaeche, "text": Text, "bereich": Bereich}
+             "winkel": Winkel, "strecke": Strecke, "vektor": Vektor, "flaeche": Flaeche, "text": Text, "bereich": Bereich}
 _VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
-_PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "beschriftung_versatz"}
+_PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "anfang", "beschriftung_versatz"}
 _VERWEIS_PUNKT = {"bezug1", "bezug2"}
 # Zahlen, die in der Datei auch als Text stehen dürfen, z. B. "3pi/2" (beim Speichern so geschrieben)
 _ZAHL_FELDER = {
@@ -65,12 +66,13 @@ _ZAHL_FELDER = {
     Punkt: {"x", "y"},
     Steigungsdreieck: {"x1", "x2"},
     Strecke: {"x1", "x2"},
+    Vektor: {"dx", "dy"},
     Flaeche: {"von", "bis"},
     Text: {"x", "y"},
     Bereich: {"von", "bis"},
 }
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
-          Winkel: ("art", "beschriftung")}
+          Winkel: ("art", "beschriftung"), Vektor: ("dx", "dy")}
 
 
 class DateiFehler(ValueError):
@@ -99,7 +101,7 @@ def _als_dict(objekt) -> dict:
             wert = ""  # TOML kennt kein „nichts“: bewusst leere Beschriftung als leeren Text speichern
         if feld.name not in immer and feld.name != "id" and wert == _standard(feld):
             continue
-        if isinstance(wert, (Funktion, Kreis, Punkt)):
+        if isinstance(wert, (Funktion, Kreis, Punkt, Vektor)):
             wert = wert.id
         elif isinstance(wert, tuple) and wert and isinstance(wert[0], Funktion):
             wert = [f.id for f in wert]
@@ -293,6 +295,7 @@ def aus_dict(daten: dict) -> Diagramm:
             raise DateiFehler(f"{wo}: {id_!r} ist kein Kreis")
         return k
 
+    verbinden: list[tuple[Vektor, dict, str]] = []
     for name in _ELEMENTE:  # in dieser Reihenfolge, damit Verweise aufgelöst werden können
         for nummer, eintrag in enumerate(daten.get(name, []), start=1):
             wo = f"[[{name}]] Nr. {nummer}"
@@ -306,7 +309,11 @@ def aus_dict(daten: dict) -> Diagramm:
                     eintrag[schluessel] = punkt_zu(eintrag[schluessel], wo)
             if name == "winkel" and "geraden" in eintrag:
                 eintrag["geraden"] = tuple(funktion_zu(g, wo) for g in eintrag["geraden"])
+            if name == "vektor":  # Vektoren können aneinander hängen: erst alle anlegen, dann verbinden
+                verweise = {s: eintrag.pop(s) for s in ("bezug", "ende_bezug") if s in eintrag}
             element = _baue(_ELEMENTE[name], eintrag, wo)
+            if name == "vektor":
+                verbinden.append((element, verweise, wo))
             try:
                 if name == "punkt":
                     d.punkt_lage(element)
@@ -314,11 +321,31 @@ def aus_dict(daten: dict) -> Diagramm:
                     d.winkel_geometrie(element)
                 if name == "strecke":
                     d.strecken_punkte(element)
+                if name in ("strecke", "vektor") and not 0 < element.pfeil_mm <= 50:
+                    raise ValueError("pfeil_mm muss zwischen 0 und 50 liegen")
+                if name in ("strecke", "vektor") and element.pfeil_stil not in ("gefuellt", "offen"):
+                    raise ValueError(f"pfeil_stil: {element.pfeil_stil!r} geht nicht – erlaubt sind gefuellt, offen")
+                if name == "vektor" and not {element.bezug_teil, element.ende_teil} <= {"spitze", "anfang"}:
+                    raise ValueError("bezug_teil und ende_teil: erlaubt sind spitze, anfang")
+                if name == "strecke" and element.pfeil not in ("keine", "anfang", "ende", "beide"):
+                    raise ValueError(f"pfeil: {element.pfeil!r} geht nicht – erlaubt sind keine, anfang, ende, beide")
                 if name == "funktion" and element.farbe is None:
                     element.farbe = _naechste_farbe(d)
                 d._einfuegen(element)
             except ValueError as fehler:
                 raise DateiFehler(f"{wo}: {fehler}") from fehler
+
+    for vektor, verweise, wo in verbinden:
+        for schluessel, id_ in verweise.items():
+            ziel = next((x for x in (*d.punkte, *d.vektoren) if x.id == id_), None)
+            if ziel is None:
+                raise DateiFehler(f"{wo}: Es gibt keinen Punkt oder Vektor mit der id {id_!r}")
+            setattr(vektor, schluessel, ziel)
+    for vektor, _, wo in verbinden:
+        try:
+            d.vektor_punkte(vektor)
+        except ValueError as fehler:
+            raise DateiFehler(f"{wo}: {fehler}") from fehler
 
     if "ebenen" in daten:
         _ordne(d, daten["ebenen"])

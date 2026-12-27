@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import (FESTE_EBENEN, Bereich, Diagramm, Flaeche, Text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Winkel,
+from ..diagramm import (FESTE_EBENEN, Bereich, Diagramm, Flaeche, Text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
                         zahl_text)
 from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
@@ -949,30 +949,51 @@ def beschriftung_feinjustage(formular: Formular, element, form) -> None:
 def name_zeile(formular: Formular, element, platzhalter: str, strecke: bool = False) -> None:
     """Name (für die Ebenenliste) und Schalter „im Bild zeigen“ in einer Zeile."""
     zeile = QHBoxLayout()
-    name = QLineEdit(element.name or "")
+    mit_strich = re.fullmatch(r"\$\\overline\{(.*)\}\$", element.name or "") if strecke else None
+    name = QLineEdit(mit_strich.group(1) if mit_strich else element.name or "")
     name.setPlaceholderText(platzhalter)
-    name.textEdited.connect(lambda t: formular._setze(element, "name", t.strip() or None))
+    strich = QPushButton("A̅B̅") if strecke else None
+
+    def uebernehmen():
+        t = name.text().strip()
+        if t and strich is not None and strich.isChecked():
+            t = rf"$\overline{{{t.strip('$')}}}$"
+        formular._setze(element, "name", t or None)
+
+    name.textEdited.connect(uebernehmen)
     zeigen = QCheckBox("zeigen")
     zeigen.setToolTip("Namen auch im Bild zeigen (sonst nur in der Ebenenliste)")
     zeigen.setChecked(element.name_anzeigen)
     zeigen.toggled.connect(lambda an: formular._setze(element, "name_anzeigen", an))
     zeile.addWidget(name, 1)
-    if strecke:  # AB → $\overline{AB}$ (Strecke mit Strich darüber)
-        strich = QPushButton("A̅B̅")
+    if strich is not None:  # AB → $\overline{AB}$: Schalter, im Feld steht weiter nur AB
+        strich.setCheckable(True)
+        strich.setChecked(mit_strich is not None)
         strich.setFixedWidth(40)
-        strich.setToolTip("Namen als Strecke schreiben: Strich darüber")
+        strich.setToolTip("Strich über dem Namen an/aus – gilt auch für Namen, die danach eingegeben werden")
 
-        def ueberstrich():
-            roh = name.text().strip()
-            m = re.fullmatch(r"\$\\overline\{(.*)\}\$", roh)
-            neu = m.group(1) if m else (f"$\\overline{{{roh.strip('$')}}}$" if roh else "")
-            name.setText(neu)
-            formular._setze(element, "name", neu or None)
+        def umschalten():
+            if strich.isChecked() and not name.text().strip():  # Name aus den Endpunkten, falls sie Punkte sind
+                enden = [p.name if a == "an_punkt" and p is not None else None
+                         for a, p in ((element.art1, element.bezug1), (element.art2, element.bezug2))]
+                if all(enden):
+                    name.setText("".join(enden))
+                else:
+                    name.setFocus()  # gleich lostippen
+            uebernehmen()
 
-        strich.clicked.connect(ueberstrich)
+        strich.clicked.connect(umschalten)
         zeile.addWidget(strich)
     zeile.addWidget(zeigen)
     formular.form.addRow("Name", zeile)
+
+
+PFEILFORMEN = {"gefüllt": "gefuellt", "offen": "offen"}
+
+
+def pfeil_laenge(formular: Formular, element, form) -> None:
+    formular.zahl(element, "pfeil_mm", "Pfeillänge", form=form, minimum=1, maximum=20, schritt=0.5,
+                  einheit="mm").setToolTip("Länge der Pfeilspitze")
 
 
 class KreisFormular(Formular):
@@ -1062,7 +1083,13 @@ class StreckeFormular(Formular):
         self.farbe(s, "farbe", "Farbe")
         self.zahl(s, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
         self.auswahl(s, "linienstil", "Linienart", LINIENARTEN)
+        wo_feld = self.auswahl(s, "pfeil", "Pfeilspitze", {"keine": "keine", "an Endpunkt 1": "anfang",
+                                                 "an Endpunkt 2": "ende", "an beiden Enden": "beide"})
+        form_feld = self.auswahl(s, "pfeil_stil", "Form", PFEILFORMEN)
         erweitert = Aufklapper()
+        pfeil_laenge(self, s, erweitert.form)
+        self.form.setRowVisible(form_feld, s.pfeil != "keine")
+        wo_feld.currentIndexChanged.connect(lambda _: self.form.setRowVisible(form_feld, s.pfeil != "keine"))
         beschriftung_feinjustage(self, s, erweitert.form)
         self.aussen.addWidget(erweitert)
         self.form.addRow(hinweis("Beispiel Einheitskreis: Endpunkt 1 auf dem Kreis bei 60°, "
@@ -1185,6 +1212,172 @@ class StreckeFormular(Formular):
             self.fehler.zeigen(str(fehler))
             return
         self.fehler.zeigen(None)
+        self.geaendert.emit()
+
+
+class VektorFormular(Formular):
+    def __init__(self, d: Diagramm, v: Vektor):
+        super().__init__("Vektor")
+        self.d, self.v = d, v
+        name_zeile(self, v, "z. B. a, F_G oder AB")
+
+        self.beginn, self.schluss = QComboBox(), QComboBox()
+        self.beginn.currentIndexChanged.connect(lambda i: self._ende_setzen(False, i))
+        self.schluss.currentIndexChanged.connect(lambda i: self._ende_setzen(True, i))
+        self.form.addRow("Anfang", self.beginn)
+        self.anfang, self.anfang_zeile = self._paar("xy", v.anfang, self._anfang_aendern)
+        self.form.addRow("Punkt", self.anfang_zeile)
+        self.form.addRow("Spitze", self.schluss)
+
+        self.komponenten, zeile = self._paar("xy", (v.dx, v.dy), self._komponente_aendern)
+        self.komponenten_zeile = zeile
+        zeile.setToolTip("So weit geht der Vektor nach rechts (x) und nach oben (y); negativ: links bzw. unten")
+        self.form.addRow("Komponenten", zeile)
+        self.laenge = Zahl(0, minimum=0, schritt=0.5)
+        self.winkel = Zahl(0, minimum=-360, maximum=360, schritt=15, dezimalen=2, einheit="°")
+        self.winkel.setToolTip("gemessen von der positiven x-Richtung, gegen den Uhrzeigersinn")
+        self._lage_zeigen()
+        self.laenge.valueChanged.connect(self._polar_aendern)
+        self.winkel.valueChanged.connect(self._polar_aendern)
+        self.form.addRow("Länge", self.laenge)
+        self.form.addRow("Winkel", self.winkel)
+        if not math.isclose(d._mm_pro_x(), d._mm_pro_y(), rel_tol=1e-6):
+            self.form.addRow(hinweis("Die Achsen sind verschieden eingeteilt: Länge und Winkel gelten für die "
+                                     "Koordinaten, auf dem Papier sehen sie anders aus."))
+
+        self.farbe(v, "farbe", "Farbe")
+        self.zahl(v, "staerke_pt", "Linienstärke", minimum=0.1, maximum=8, schritt=0.2, einheit="pt")
+        self.auswahl(v, "linienstil", "Linienart", LINIENARTEN)
+        self.auswahl(v, "pfeil_stil", "Pfeilspitze", PFEILFORMEN)
+        erweitert = Aufklapper()
+        pfeil_laenge(self, v, erweitert.form)
+        beschriftung_feinjustage(self, v, erweitert.form)
+        self.aussen.addWidget(erweitert)
+        self.form.addRow(hinweis("Der Pfeil über dem Namen kommt von selbst dazu."))
+        self.ende()
+
+    def _paar(self, zeichen, werte, aendern) -> tuple[list[ZahlFeld], QWidget]:
+        """Zwei Zahlenfelder nebeneinander in einer Zeile."""
+        zeile = QHBoxLayout()
+        zeile.setContentsMargins(0, 0, 0, 0)
+        felder = []
+        for i in (0, 1):
+            feld = ZahlFeld(werte[i])
+            feld.wert_geaendert.connect(lambda w, i_=i: w is not None and aendern(i_, w))
+            zeile.addWidget(QLabel(zeichen[i]))
+            zeile.addWidget(feld)
+            felder.append(feld)
+        behaelter = QWidget()
+        behaelter.setLayout(zeile)
+        return felder, behaelter
+
+    # Mögliche Lagen für Anfang bzw. Spitze: (Text, Element oder None, Teil des Vektors, Anfang aus dem Ende?)
+    def _moeglich(self, ende: bool) -> list[tuple]:
+        from .hauptfenster import lesbar
+        v = self.v
+        liste = [("aus den Komponenten" if ende else "frei (x und y)", None, "spitze", False)]
+        if not ende and v.ende_bezug is not None:
+            liste.append(("ergibt sich aus der Spitze", None, "spitze", True))
+        liste += [(f"am Punkt {p.name or p.id}", p, "spitze", False) for p in self.d.punkte]
+        for w in self.d.vektoren:
+            if w is not v:
+                name = lesbar(w.name) or w.id
+                liste += [(f"an der Spitze von {name}", w, "spitze", False), (f"am Anfang von {name}", w, "anfang", False)]
+        return [m for m in liste if self._geht(ende, m)]
+
+    def _geht(self, ende: bool, moeglichkeit) -> bool:
+        """Probeweise setzen: Vektoren dürfen nicht im Kreis voneinander abhängen."""
+        namen = ("bezug", "bezug_teil", "ende_bezug", "ende_teil", "anfang_aus_ende")
+        alt = [getattr(self.v, n) for n in namen]
+        self._zuordnen(ende, moeglichkeit)
+        try:
+            for w in self.d.vektoren:
+                self.d.vektor_punkte(w)
+            return True
+        except ValueError:
+            return False
+        finally:
+            for n, wert in zip(namen, alt):
+                setattr(self.v, n, wert)
+
+    def _zuordnen(self, ende: bool, moeglichkeit) -> None:
+        _, element, teil, aus_ende = moeglichkeit
+        v = self.v
+        if ende:
+            v.ende_bezug, v.ende_teil = element, teil
+            if element is None:
+                v.anfang_aus_ende = False
+        else:
+            v.bezug, v.bezug_teil, v.anfang_aus_ende = element, teil, aus_ende
+
+    def _ende_setzen(self, ende: bool, nummer: int) -> None:
+        v = self.v
+        (x1, y1), (x2, y2) = self.d.vektor_punkte(v)  # bisherige Lage, damit beim Lösen nichts springt
+        if all(math.isfinite(w) for w in (x1, y1, x2, y2)):
+            v.anfang = (round(x1, 9), round(y1, 9))
+            v.dx, v.dy = round(x2 - x1, 9), round(y2 - y1, 9)
+        self._zuordnen(ende, self.moeglich[ende][nummer])
+        self._lage_zeigen()
+        self.geaendert.emit()
+
+    def _lage_zeigen(self) -> None:
+        """Auswahllisten und Felder an den Vektor anpassen."""
+        v = self.v
+        self.moeglich = {}
+        for ende, feld, element, teil in ((False, self.beginn, v.bezug, v.bezug_teil),
+                                          (True, self.schluss, v.ende_bezug, v.ende_teil)):
+            liste = self.moeglich[ende] = self._moeglich(ende)
+            feld.blockSignals(True)
+            feld.clear()
+            feld.addItems([m[0] for m in liste])
+            for i, (_, el, t, aus_ende) in enumerate(liste):
+                if (not ende and v.anfang_aus_ende and aus_ende
+                        or not (not ende and v.anfang_aus_ende) and not aus_ende and el is element
+                        and (not isinstance(el, Vektor) or t == teil)):
+                    feld.setCurrentIndex(i)
+            feld.blockSignals(False)
+        frei = v.bezug is None and not v.anfang_aus_ende
+        self.form.setRowVisible(self.anfang_zeile, frei)
+        fest = v.ende_bezug is not None and not v.anfang_aus_ende  # beide Enden sitzen fest
+        for feld in (self.komponenten_zeile, self.laenge, self.winkel):
+            feld.setEnabled(not fest)
+        if fest:  # nur zur Anzeige
+            (x1, y1), (x2, y2) = self.d.vektor_punkte(v)
+            if all(math.isfinite(w) for w in (x1, y1, x2, y2)):
+                v.dx, v.dy = round(x2 - x1, 9), round(y2 - y1, 9)
+        for felder, werte in ((self.anfang, v.anfang), (self.komponenten, (v.dx, v.dy))):
+            for feld, wert in zip(felder, werte):
+                feld.setText(zahl_oder_pi(wert))
+        self._polar_zeigen()
+
+    def _anfang_aendern(self, i: int, wert: float) -> None:
+        anfang = list(self.v.anfang)
+        anfang[i] = wert
+        self._setze(self.v, "anfang", tuple(anfang))
+
+    def _komponente_aendern(self, i: int, wert: float) -> None:
+        setattr(self.v, ("dx", "dy")[i], wert)
+        self._polar_zeigen()
+        self.geaendert.emit()
+
+    def _polar_zeigen(self) -> None:
+        """Länge und Winkel aus den Komponenten; beim Nullvektor bleibt der Winkel stehen."""
+        laenge = math.hypot(self.v.dx, self.v.dy)
+        paare = [(self.laenge, laenge)]
+        if laenge:
+            paare.append((self.winkel, math.degrees(math.atan2(self.v.dy, self.v.dx))))
+        for feld, wert in paare:
+            feld.blockSignals(True)
+            feld.setValue(wert)
+            feld.blockSignals(False)
+
+    def _polar_aendern(self) -> None:
+        t = math.radians(self.winkel.value())
+        # runden, damit z. B. bei 90° genau 0 herauskommt
+        self.v.dx = round(self.laenge.value() * math.cos(t), 9)
+        self.v.dy = round(self.laenge.value() * math.sin(t), 9)
+        for feld, wert in zip(self.komponenten, (self.v.dx, self.v.dy)):
+            feld.setText(zahl_oder_pi(wert))
         self.geaendert.emit()
 
 
@@ -1437,6 +1630,8 @@ def formular_fuer(d: Diagramm, element) -> Formular:
         return KreisFormular(d, element)
     if isinstance(element, Strecke):
         return StreckeFormular(d, element)
+    if isinstance(element, Vektor):
+        return VektorFormular(d, element)
     if isinstance(element, Flaeche):
         return FlaecheFormular(d, element)
     if isinstance(element, Text):
