@@ -61,6 +61,7 @@ def test_eigene_achsenbeschriftung_bleibt():
     d = Diagramm(x=Achse(beschriftung="Treffer"))
     d.binomial(10, 0.5)
     assert (d.x.beschriftung, d.y.beschriftung) == ("Treffer", "$P(X=k)$")
+    d.ebenen.remove(d.binomiale[0])
     autofokus.achsen_ohne_verteilung(d)
     assert (d.x.beschriftung, d.y.beschriftung) == ("Treffer", "$y$") and d.x.skala_von is None
 
@@ -127,3 +128,23 @@ def test_schraffur_umkehrbar():
     assert muster() == {"///"}
     b.schraffur_umgekehrt = True
     assert muster() == {"\\\\\\"}
+
+
+def test_wert_steht_nicht_auf_der_y_achse():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    d = Diagramm()
+    d.binomial(20, 0.05, markiert="hoechstens", bis=1, wert_anzeigen=True)
+    fig = d.zeichne()
+    ax = fig.axes[0]
+    text = next(t for t in ax.texts if t.get_zorder() == 10_000)
+    kasten = text.get_window_extent(FigureCanvasAgg(fig).get_renderer()).transformed(ax.transData.inverted())
+    assert kasten.x0 > 0
+
+
+def test_sigma_bereiche_nehmen_ganze_k():
+    b = Binomial(100, 0.5, markiert="sigma1")                       # μ = 50, σ = 5: Grenzen gehören dazu
+    assert b.grenzen() == (45, 55) and b.formel() == r"P(45 \leq X \leq 55) \approx 0{,}7287"
+    assert Binomial(10, 0.5, markiert="sigma1").grenzen() == (4, 6)  # 3,42 … 6,58
+    assert Binomial(10, 0.1, markiert="sigma3").grenzen() == (0, 3)  # nicht unter 0
+    assert aus_dict({"binomial": [{"n": 9, "p": 0.5, "markiert": "sigma2"}]}).binomiale[0].grenzen() == (2, 7)

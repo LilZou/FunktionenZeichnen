@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import Binomial, Flaeche, Funktion, Steigungsdreieck, Strecke, Vektor, _name_formel, vektor_formel, zahl_text
+from ..diagramm import Binomial, Flaeche, Funktion, Normal, Steigungsdreieck, Strecke, Vektor, _name_formel, _zahl_formel, vektor_formel, zahl_text
 from .formel import formel_png, term_latex
 
 KURZHILFE = "z. B.  0,5x^2  ;  sqrt(x)  ;  e^(-x)  ;  sin(x)"
@@ -82,6 +82,10 @@ def namens_formel(e) -> tuple[str, str] | None:
         name = rf"B_{{{e.n};\,{zahl_text(round(e.p, 4)).replace(',', '{,}')}}}"
         # mit hervorgehobenem Bereich wäre das Wort davor zu lang für die Zeile
         return ("", rf"${name}\quad {e.formel()}$") if e.markiert else ("Binomialverteilung", f"${name}$")
+    if isinstance(e, Normal):
+        # φ mit μ und σ: bei N(μ; …) steht je nach Schulbuch σ oder σ² an zweiter Stelle
+        name = rf"\varphi_{{{_zahl_formel(e.mu)};\,{_zahl_formel(e.sigma)}}}"
+        return ("", rf"${name}\quad {e.formel()}$") if e.markiert else ("Normalverteilung", f"${name}$")
     return None
 
 

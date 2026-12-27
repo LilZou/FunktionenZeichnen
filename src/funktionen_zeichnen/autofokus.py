@@ -18,6 +18,7 @@ from functools import lru_cache
 import numpy as np
 import sympy as sp
 
+from .diagramm import Normal
 from .term import X, auswerter, term_einlesen
 
 GRENZE = 1000.0          # so weit wird nach interessanten Stellen gesucht
@@ -280,48 +281,63 @@ def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
     return unten, oben
 
 
-K_ACHSE, P_ACHSE = "$k$", "$P(X=k)$"
+K_ACHSE, P_ACHSE, PHI_ACHSE = "$k$", "$P(X=k)$", r"$\varphi(x)$"
 
 
 def achsen_fuer_verteilung(d) -> None:
-    """Achsen heißen k und P(X = k) statt x und y (eigene Beschriftungen bleiben); Zahlen erst ab k = 0."""
+    """Achsen passend benennen: k und P(X = k), wenn es Balken gibt, sonst x und φ(x). Eigene
+    Beschriftungen bleiben. Mit Balken stehen Zahlen erst ab k = 0."""
+    x, y = (K_ACHSE, P_ACHSE) if d.binomiale else ("$x$", PHI_ACHSE)
     if d.x.beschriftung in (None, "", "$x$"):
-        d.x.beschriftung = K_ACHSE
-    if d.y.beschriftung in (None, "", "$y$"):
-        d.y.beschriftung = P_ACHSE
+        d.x.beschriftung = x
+    if d.y.beschriftung in (None, "", "$y$", PHI_ACHSE):
+        d.y.beschriftung = y
     d.x.pi_einheit = d.y.pi_einheit = False
-    d.x.skala_von = 0.0
+    if d.binomiale:
+        d.x.skala_von = 0.0
 
 
-def achsen_ohne_verteilung(d) -> None:
-    """Nach dem Entfernen der letzten Verteilung: wieder x und y."""
+def achsen_ohne_verteilung(d, balken: bool = True) -> None:
+    """Nach dem Entfernen einer Verteilung (`balken`: Binomialverteilung) die Achsen wieder zurückbenennen."""
+    if d.binomiale:
+        return
     if d.x.beschriftung == K_ACHSE:
         d.x.beschriftung = "$x$"
-    if d.y.beschriftung == P_ACHSE:
-        d.y.beschriftung = "$y$"
-    if d.x.skala_von == 0 and not d.kreise:  # beim Einheitskreis soll links auch keine Skala stehen
+    if d.y.beschriftung in (P_ACHSE, PHI_ACHSE):
+        d.y.beschriftung = PHI_ACHSE if d.normale else "$y$"
+    if balken and d.x.skala_von == 0 and not d.kreise:  # beim Einheitskreis soll links auch keine Skala stehen
         d.x.skala_von = None
 
 
 def _verteilungs_vorschlag(verteilungen) -> Vorschlag:
-    """Alle Balken, die man sehen kann; bei großem n also nur der Teil um den Erwartungswert."""
+    """Alles, was man sehen kann; bei großem n also nur der Teil um den Erwartungswert."""
     von, bis, hoechste = [], [], []
-    for b in verteilungen:
-        p = b.wahrscheinlichkeiten()
-        k = np.nonzero(p >= 1e-3 * p.max())[0] if b.n > 20 else np.array([0, b.n])
-        von.append(int(k[0]))
-        bis.append(int(k[-1]))
+    balken = any(not isinstance(v, Normal) for v in verteilungen)
+    weite = 3.5 if balken else 4.2  # so viele σ auf jeder Seite; ohne Balken mit Platz für die Beschriftung
+    for v in verteilungen:
+        if isinstance(v, Normal):
+            von.append(v.mu - weite * v.sigma)
+            bis.append(v.mu + weite * v.sigma)
+            hoechste.append(float(v.dichte(v.mu)))
+            continue
+        p = v.wahrscheinlichkeiten()
+        k = np.nonzero(p >= 1e-3 * p.max())[0] if v.n > 20 else np.array([0, v.n])
+        von.append(int(k[0]) - 0.5)
+        bis.append(int(k[-1]) + 0.5)
         hoechste.append(float(p.max()))
     links, rechts, hoch = min(von), max(bis), max(hoechste)
-    if links < 0.3 * rechts:
-        links = 0  # der Ursprung ist nah genug, um ihn mitzuzeigen
-    runde = [m * 10 ** e for e in range(0, 5) for m in (1, 2, 5)]
-    schritt = next(s for s in runde if (rechts - links + 2) / s <= 14)
-    start = math.floor((links - 0.5) / schritt) * schritt
-    ende = math.ceil((rechts + 0.5) / schritt) * schritt
-    y_schritt = next(s for s in (m * 10.0 ** e for e in range(-4, 1) for m in (1, 2, 5)) if 1.08 * hoch / s <= 7)
+    if 0 < links < 0.3 * rechts:
+        links = -0.5 if balken else 0.0  # der Ursprung ist nah genug, um ihn mitzuzeigen
+    runde = [m * 10.0 ** e for e in range(-7, 8) for m in (1, 2, 5)]
+    if balken:
+        schritt = next(s for s in runde if s >= 1 and (rechts - links + 1) / s <= 14)
+    else:
+        schritt = next(s for s in runde if (rechts - links) / s <= 13)
+    start = math.floor(links / schritt + 1e-9) * schritt
+    ende = math.ceil(rechts / schritt - 1e-9) * schritt
+    y_schritt = next(s for s in runde if 1.08 * hoch / s <= 7)
     y_ende = math.ceil(1.08 * hoch / y_schritt) * y_schritt
-    return Vorschlag(start, ende, schritt, 0, round(y_ende, 10), round(y_schritt, 10))
+    return Vorschlag(round(start, 10), round(ende, 10), round(schritt, 10), 0, round(y_ende, 10), round(y_schritt, 10))
 
 
 def _bereich(d) -> tuple[float, ...]:
@@ -338,7 +354,7 @@ def passt_genau(d) -> bool:
 def vorschlag(d, funktionen=None) -> Vorschlag | None:
     """Bereich, in dem alle (sichtbaren) Funktionen gut zu sehen sind; None ohne Funktionen.
     Gibt es eine Verteilung, richtet er sich nur nach ihr: Funktionen sind dann nur Ergänzungen."""
-    verteilungen = [b for b in d.binomiale if b.sichtbar]
+    verteilungen = [v for v in d.verteilungen if v.sichtbar]
     if verteilungen:
         return _verteilungs_vorschlag(verteilungen)
     funktionen = [f for f in (funktionen if funktionen is not None else d.funktionen) if f.sichtbar]

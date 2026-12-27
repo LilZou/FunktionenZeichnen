@@ -38,6 +38,7 @@ from .diagramm import (
     Gitter,
     Flaeche,
     Kreis,
+    Normal,
     Pfeil,
     Punkt,
     Steigungsdreieck,
@@ -45,6 +46,7 @@ from .diagramm import (
     Text,
     Vektor,
     Winkel,
+    SIGMA_BEREICHE,
     pi_text,
 )
 from .term import zahl_einlesen
@@ -55,7 +57,7 @@ VERSION = 1
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
 # Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
 _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
-             "winkel": Winkel, "strecke": Strecke, "vektor": Vektor, "flaeche": Flaeche, "binomial": Binomial, "text": Text, "bereich": Bereich}
+             "winkel": Winkel, "strecke": Strecke, "vektor": Vektor, "flaeche": Flaeche, "binomial": Binomial, "normal": Normal, "text": Text, "bereich": Bereich}
 _VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
 _PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "anfang", "beschriftung_versatz"}
@@ -71,10 +73,11 @@ _ZAHL_FELDER = {
     Flaeche: {"von", "bis"},
     Text: {"x", "y"},
     Binomial: {"p"},
+    Normal: {"mu", "sigma", "von", "bis"},
     Bereich: {"von", "bis"},
 }
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
-          Winkel: ("art", "beschriftung"), Vektor: ("dx", "dy"), Binomial: ("n", "p")}
+          Winkel: ("art", "beschriftung"), Vektor: ("dx", "dy"), Binomial: ("n", "p"), Normal: ("mu", "sigma")}
 
 
 class DateiFehler(ValueError):
@@ -325,6 +328,8 @@ def aus_dict(daten: dict) -> Diagramm:
                     d.strecken_punkte(element)
                 if name == "binomial":
                     _pruefe_binomial(element)
+                if name == "normal":
+                    _pruefe_normal(element)
                 if name == "flaeche" and element.streifen not in ("", "unter", "ober", "beide"):
                     raise ValueError(f"streifen: {element.streifen!r} geht nicht – erlaubt sind unter, ober, beide")
                 if name == "flaeche" and not (type(element.streifen_anzahl) is int
@@ -368,10 +373,21 @@ def _pruefe_binomial(b: Binomial) -> None:
         raise ValueError("p muss eine Zahl zwischen 0 und 1 sein")
     if type(b.von) is not int or type(b.bis) is not int:
         raise ValueError("von und bis müssen ganze Zahlen sein")
-    if b.markiert not in ("", "gleich", "hoechstens", "mindestens", "zwischen"):
-        raise ValueError(f"markiert: {b.markiert!r} geht nicht – erlaubt sind gleich, hoechstens, mindestens, zwischen")
+    if b.markiert not in ("", "gleich", "hoechstens", "mindestens", "zwischen", *SIGMA_BEREICHE):
+        raise ValueError(f"markiert: {b.markiert!r} geht nicht – erlaubt sind gleich, hoechstens, mindestens, zwischen, "
+                         "sigma1, sigma2, sigma3")
     if isinstance(b.breite, bool) or not isinstance(b.breite, (int, float)) or not 0 < b.breite <= 1:
         raise ValueError("breite muss größer als 0 und höchstens 1 sein")
+
+
+def _pruefe_normal(v: Normal) -> None:
+    if not 0.01 <= v.sigma <= 10_000:
+        raise ValueError("sigma muss zwischen 0,01 und 10000 liegen")
+    if not abs(v.mu) <= 100_000:
+        raise ValueError("mu muss zwischen −100000 und 100000 liegen")
+    if v.markiert not in ("", "hoechstens", "mindestens", "zwischen", *SIGMA_BEREICHE):
+        raise ValueError(f"markiert: {v.markiert!r} geht nicht – erlaubt sind hoechstens, mindestens, zwischen, "
+                         "sigma1, sigma2, sigma3")
 
 
 def _naechste_farbe(d: Diagramm) -> str:

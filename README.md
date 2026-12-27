@@ -214,6 +214,15 @@ P(X = k), P(X ≤ k), P(X ≥ k) und P(a ≤ X ≤ b); ins Bild schreiben lassen
 der Wert, μ und σ. Dazu gibt es auf Wunsch die Glockenkurve der Normalverteilung mit gleichem μ und σ. In Python:
 `d.binomial(10, 0.5, markiert="zwischen", von=3, bis=7, wert_anzeigen=True, normalkurve=True)`.
 
+**σ-Bereiche:** Bei beiden Verteilungen lassen sich μ ± σ, μ ± 2σ und μ ± 3σ direkt hervorheben; sie folgen den
+Kennwerten (Python: `markiert="sigma1"` bis `"sigma3"`). Bei Balken zählen die ganzen k in diesem Bereich.
+
+**Normalverteilung:** „+ Element → Normalverteilung“ zeichnet die Glockenkurve zu μ und σ; die y-Achse heißt dann
+φ(x). P(X ≤ b), P(X ≥ a) und P(a ≤ X ≤ b) lassen sich als Fläche hervorheben, Beschriftung wie bei der
+Binomialverteilung. Gibt es schon Balken, startet sie als Näherung mit deren μ und σ, und die Achsen bleiben bei
+k und P(X = k). Mit einer Verteilung im Bild lässt sich der Bereich per Maus nicht unter die x-Achse schieben (über
+„von/bis“ schon). In Python: `d.normalverteilung(100, 15, markiert="hoechstens", bis=115, wert_anzeigen=True)`.
+
 **Hilfslinien / Bereich markieren:** senkrechte (x = …) oder waagrechte (y = …) gestrichelte Linien bis
 zum Bildrand, der Bereich dazwischen auf Wunsch eingefärbt (Deckkraft 0 %: nur Linien) – z. B. für
 Bewegungsabschnitte im s-t-Diagramm. **Text:** freier Text an Koordinaten, fest im Bild (mm von links

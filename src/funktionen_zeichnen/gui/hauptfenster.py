@@ -38,8 +38,8 @@ from PySide6.QtWidgets import (
 
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import (Achse, Bereich, Binomial, binomial_text, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
-                        FARBEN, _gerade_m_b, _wert_formel, flaechen_text, zahl_text)
+from ..diagramm import (Achse, Bereich, Binomial, binomial_text, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Normal, Punkt, Steigungsdreieck, Strecke, Vektor, Verteilung, Winkel,
+                        FARBEN, _gerade_m_b, _wert_formel, flaechen_text, normal_text, zahl_text)
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
@@ -98,6 +98,8 @@ def anzeige_name(e) -> str:
         return flaechen_text(e)
     if isinstance(e, Binomial):
         return binomial_text(e)
+    if isinstance(e, Normal):
+        return normal_text(e)
     if isinstance(e, Text):
         return f"Text „{lesbar(e.text)}“"
     if isinstance(e, Bereich):
@@ -295,7 +297,8 @@ class Hauptfenster(QMainWindow):
                 ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
                 ("Freier Winkel", self.freier_winkel_hinzufuegen))),
             ("Stochastik", (
-                ("Binomialverteilung", self.binomial_hinzufuegen),)),
+                ("Binomialverteilung", self.binomial_hinzufuegen),
+                ("Normalverteilung", self.normal_hinzufuegen))),
             ("Beschriften und markieren", (
                 ("Text", self.text_hinzufuegen),
                 ("Hilfslinien / Bereich markieren", self.bereich_hinzufuegen))),
@@ -571,8 +574,8 @@ class Hauptfenster(QMainWindow):
             ergebnis.append(f)
         return ergebnis
 
-    def _sichtbare_verteilungen(self) -> list[Binomial]:
-        return [b for b in self.d.binomiale if b.sichtbar]
+    def _sichtbare_verteilungen(self) -> list[Verteilung]:
+        return [v for v in self.d.verteilungen if v.sichtbar]
 
     def _autofokus_pruefen(self) -> None:
         """Nach einer Tipp-Pause: Liegen Funktionen außerhalb? Bei der ersten Funktion gleich anpassen."""
@@ -840,13 +843,25 @@ class Hauptfenster(QMainWindow):
         """Verteilung mit passenden Achsen: k und P(X = k), Bereich so, dass alle Balken zu sehen sind."""
         nummer = len(self.d.binomiale)
         b = self.d.binomial(10, 0.5, achsen=False, von=3, bis=7, farbe=FARBEN[(0, 2, 4)[nummer % 3]])
+        self._verteilung_eingefuegt(b)
+
+    def normal_hinzufuegen(self) -> None:
+        """Glockenkurve; gibt es schon eine Binomialverteilung, dann als Näherung mit deren μ und σ."""
+        nummer = len(self.d.normale)
+        balken = [b for b in self._sichtbare_verteilungen() if isinstance(b, Binomial) and b.sigma > 0]
+        mu, sigma = (round(balken[-1].mu, 4), max(round(balken[-1].sigma, 4), 0.01)) if balken else (0.0, 1.0)
+        farbe = FARBEN[(1, 2, 4)[nummer % 3] if balken else (0, 1, 2)[nummer % 3]]
+        self._verteilung_eingefuegt(self.d.normalverteilung(
+            mu, sigma, achsen=False, von=round(mu - sigma, 2), bis=round(mu + sigma, 2), farbe=farbe))
+
+    def _verteilung_eingefuegt(self, v: Verteilung) -> None:
         autofokus.achsen_fuer_verteilung(self.d)
-        self._liste_fuellen(auswahl=b)
+        self._liste_fuellen(auswahl=v)
         self._verteilung_geaendert(True)
         self.koordinaten_neu()
 
     def _verteilung_geaendert(self, anpassen: bool) -> None:
-        """n oder p geändert: Bereich mitführen, solange ihn niemand von Hand verstellt hat."""
+        """Kennwerte geändert: Bereich mitführen, solange ihn niemand von Hand verstellt hat."""
         if not (anpassen and self._bereich_anpassen(self._sichtbare_funktionen())):
             self._etwas_geaendert()
 
@@ -909,8 +924,8 @@ class Hauptfenster(QMainWindow):
         for v in self.d.vektoren:  # Vektoren bleiben stehen, nur die Verbindung wird gelöst
             self.d.vektor_loesen(v, weg)
         self.d.ebenen = [a for a in self.d.ebenen if not any(a is w for w in weg)]
-        if isinstance(e, Binomial) and not self.d.binomiale:
-            autofokus.achsen_ohne_verteilung(self.d)
+        if isinstance(e, Verteilung):
+            autofokus.achsen_ohne_verteilung(self.d, balken=isinstance(e, Binomial))
             if all(isinstance(a, str) for a in self.d.ebenen):  # leeres Blatt: Standardbereich
                 self.vorschau_zuruecksetzen()
                 self._bereich_von_hand = False

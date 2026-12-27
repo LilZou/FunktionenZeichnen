@@ -1102,3 +1102,68 @@ def test_funktion_neben_verteilung_verstellt_den_bereich_nicht(fenster):
     fenster._autofokus_pruefen()
     fenster.alles_zeigen()
     assert (d.x.start, d.x.ende, d.y.start, d.y.ende) == vorher
+
+
+@pytest.mark.parametrize("kaestchen", [None, 0.5])
+def test_maus_bleibt_mit_verteilung_ueber_der_x_achse(fenster, kaestchen):
+    d, v = fenster.d, fenster.vorschau
+    d.kaestchen_cm = kaestchen
+    fenster.binomial_hinzufuegen()
+    hoehe = d.y.ende
+    v.verschieben(0, -0.2, (d.x.start, d.x.ende, 0, hoehe))
+    assert (d.y.start, d.y.ende) == (0, hoehe)
+    v.verschieben(2, 0.1, (d.x.start, d.x.ende, 0, hoehe))          # nach oben und zur Seite geht es
+    assert d.y.start == pytest.approx(0.1) and d.x.start == 1
+    v.verschieben(0, -0.3, (d.x.start, d.x.ende, d.y.start, d.y.ende))
+    assert d.y.start == 0
+    for _ in range(6):
+        v.zoomen(1.25, (5, 0.2))
+    assert d.y.start == 0 and d.y.ende > hoehe
+    d.y.start = -0.1                                                # von Hand eingestellt: bleibt erlaubt
+    v.verschieben(1, -0.5, (d.x.start, d.x.ende, d.y.start, d.y.ende))
+    assert d.y.start == -0.1
+
+
+def test_maus_ohne_sichtbare_verteilung_wie_bisher(fenster):
+    d, v = fenster.d, fenster.vorschau
+    fenster.binomial_hinzufuegen()
+    d.binomiale[0].sichtbar = False
+    v.verschieben(0, -0.1, (d.x.start, d.x.ende, 0, d.y.ende))
+    assert d.y.start == pytest.approx(-0.1)
+
+
+def test_normalverteilung_im_fenster(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import NormalFormular
+
+    d = fenster.d
+    fenster.normal_hinzufuegen()
+    n = d.normale[0]
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, NormalFormular)
+    assert (d.x.start, d.x.ende, d.y.beschriftung) == (-5, 5, r"$\varphi(x)$")
+    formular.mu_feld.setValue(100)
+    formular.sigma_feld.setValue(15)
+    assert d.x.start <= 50 and d.x.ende >= 150                      # Bereich geht mit
+    assert (n.von, n.bis) == (85, 115) and formular.grenzen["von"][1].value() == 85
+    formular.markiert.setCurrentText("P(a ≤ X ≤ b)")
+    formular.mu_feld.setValue(90)                                   # hervorgehobener Bereich bleibt stehen
+    assert (n.von, n.bis) == (85, 115)
+    assert not fenster.liste.kaertchen(fenster.liste.currentRow()).anzeige.pixmap().isNull()
+    fenster.entfernen()
+    assert d.y.beschriftung == "$y$" and (d.x.start, d.x.ende) == (-5, 5)
+
+    fenster.binomial_hinzufuegen()
+    fenster.normal_hinzufuegen()                                    # als Näherung der Binomialverteilung
+    assert (d.normale[0].mu, d.normale[0].sigma) == (5, 1.5811)
+    assert (d.x.beschriftung, d.x.start, d.x.ende) == ("$k$", -1, 11)
+
+
+def test_sigma_bereich_folgt_den_kennwerten(fenster):
+    fenster.binomial_hinzufuegen()
+    formular = fenster.eigenschaften.widget()
+    formular.markiert.setCurrentText("1σ-Bereich (μ ± σ)")
+    assert formular.grenzen_zeile.isHidden() and "k = 4 bis 6" in formular.sigma_text.text()
+    formular.n.setValue(100)
+    assert fenster.d.binomiale[0].grenzen() == (45, 55) and "k = 45 bis 55" in formular.sigma_text.text()
+    formular.markiert.setCurrentText("P(a ≤ X ≤ b)")
+    assert formular.sigma_text.isHidden() and not formular.grenzen_zeile.isHidden()

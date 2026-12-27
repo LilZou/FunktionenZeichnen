@@ -49,6 +49,12 @@ def _feinster(achse) -> float:
     return achse.subschritt or achse.schritt
 
 
+def nicht_unter_null(d: Diagramm) -> bool:
+    """Wahrscheinlichkeiten sind nie negativ: Mit einer Verteilung schiebt und zoomt die Maus nicht unter
+    die x-Achse (über die Felder „von/bis“ geht es weiterhin)."""
+    return any(v.sichtbar for v in d.verteilungen)
+
+
 def _einrasten(wert: float, raster: float, runden=round) -> float:
     return round(runden(wert / raster - 1e-9 if runden is math.ceil else wert / raster + 1e-9) * raster, 10)
 
@@ -228,6 +234,8 @@ class Vorschau(QWidget):
         for a, achse, m in (("x", d.x, mitte[0]), ("y", d.y, mitte[1])):
             start, ende = basis["roh"][a]
             start, ende = m - (m - start) * faktor, m + (ende - m) * faktor
+            if a == "y" and start < 0 <= achse.start and nicht_unter_null(d):
+                start, ende = 0.0, ende - start
             basis["roh"][a] = [start, ende]
             pi = achse.pi_einheit
             schritt = runder_schritt((ende - start) / basis["anzahl"][a], pi)
@@ -270,7 +278,10 @@ class Vorschau(QWidget):
                 achse.subschritt = round(achse.subschritt * verhaeltnis, 12)
             if achse.beschriftung_schritt:
                 achse.beschriftung_schritt = round(achse.beschriftung_schritt * verhaeltnis, 12)
-            achse.start = _einrasten(m - (m - achse.start) * verhaeltnis, _feinster(achse))
+            unten = _einrasten(m - (m - achse.start) * verhaeltnis, _feinster(achse))
+            if achse is d.y and unten < 0 <= achse.start and nicht_unter_null(d):
+                unten = 0.0
+            achse.start = unten
             achse.ende = round(achse.start + breite, 10)
         self.bereich_geaendert.emit()
 
@@ -313,6 +324,8 @@ class Vorschau(QWidget):
         rx, ry = _feinster(d.x), _feinster(d.y)
         dx = _einrasten(dx, rx)
         dy = _einrasten(dy, ry)
+        if nicht_unter_null(d):  # war der Bereich schon (von Hand eingestellt) negativ, dann nicht noch tiefer
+            dy = max(dy, min(0.0, -ys))
         neu = (xs + dx, xe + dx, ys + dy, ye + dy)
         if neu != (d.x.start, d.x.ende, d.y.start, d.y.ende):
             d.x.start, d.x.ende, d.y.start, d.y.ende = (round(v, 10) for v in neu)

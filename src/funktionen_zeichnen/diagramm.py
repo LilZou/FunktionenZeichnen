@@ -16,6 +16,8 @@ from typing import Callable, Literal
 
 import matplotlib
 import numpy as np
+from matplotlib.font_manager import FontProperties
+from matplotlib.mathtext import MathTextParser
 from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
@@ -312,16 +314,37 @@ class Flaeche:
         return self.betrag and not self.summe
 
 
+SIGMA_BEREICHE = {"sigma1": 1, "sigma2": 2, "sigma3": 3}  # markiert: μ ± 1σ, 2σ, 3σ
+
+
+class Verteilung:
+    """Gemeinsames von Binomial- und Normalverteilung."""
+
+    def sigma_grenzen(self) -> tuple[float, float] | None:
+        """μ − kσ und μ + kσ, wenn ein σ-Bereich hervorgehoben ist, sonst None."""
+        k = SIGMA_BEREICHE.get(self.markiert)
+        return None if k is None else (self.mu - k * self.sigma, self.mu + k * self.sigma)
+
+    def beschriftung(self) -> list[str]:
+        """Zeilen der Beschriftung im Bild, je nach Auswahl: Wahrscheinlichkeit, darunter μ und σ."""
+        zeilen = [f"${self.formel()}$"] if self.wert_anzeigen and self.markiert else []
+        stellen = 4 if isinstance(self, Normal) else 2  # bei der Normalverteilung sind μ und σ eingegeben
+        werte = [rf"{name} {_wert_formel(wert, stellen)}" for name, wert, an in
+                 ((r"\mu", self.mu, self.mu_anzeigen), (r"\sigma", self.sigma, self.sigma_anzeigen)) if an]
+        return zeilen + ([f"${r'\quad '.join(werte)}$"] if werte else [])
+
+
 @dataclass
-class Binomial:
+class Binomial(Verteilung):
     """Binomialverteilung: Balken mit P(X = k) mittig über k; ein Bereich kann hervorgehoben werden."""
     n: int = 10
     p: float = 0.5
     farbe: str = "#1f4e9c"
     breite: float = 1.0  # Balkenbreite; bei 1 ist die Fläche des Balkens die Wahrscheinlichkeit
     deckkraft: float = 0.35
-    # hervorgehoben: "" nichts, "gleich" X = von, "hoechstens" X ≤ bis, "mindestens" X ≥ von, "zwischen" von ≤ X ≤ bis
-    markiert: Literal["", "gleich", "hoechstens", "mindestens", "zwischen"] = ""
+    # hervorgehoben: "" nichts, "gleich" X = von, "hoechstens" X ≤ bis, "mindestens" X ≥ von, "zwischen" von ≤ X ≤ bis,
+    # "sigma1" … "sigma3" μ ± 1σ … 3σ
+    markiert: Literal["", "gleich", "hoechstens", "mindestens", "zwischen", "sigma1", "sigma2", "sigma3"] = ""
     von: int = 0
     bis: int = 0
     farbe_markiert: str = "#d68910"
@@ -361,6 +384,8 @@ class Binomial:
         """Kleinstes und größtes hervorgehobenes k (kann leer sein: erstes > zweites); None ohne Bereich."""
         if not self.markiert:
             return None
+        if sigma := self.sigma_grenzen():  # alle ganzen k in μ ± kσ (mit Spielraum für Rundungsreste)
+            return max(math.ceil(sigma[0] - 1e-9), 0), min(math.floor(sigma[1] + 1e-9), self.n)
         von = 0 if self.markiert == "hoechstens" else self.von
         bis = {"gleich": self.von, "mindestens": self.n}.get(self.markiert, self.bis)
         return max(von, 0), min(bis, self.n)
@@ -373,22 +398,85 @@ class Binomial:
         a, b = grenzen
         return min(1.0, math.fsum(self.wahrscheinlichkeiten()[a:b + 1])) if a <= b else 0.0
 
-    def beschriftung(self) -> list[str]:
-        """Zeilen der Beschriftung im Bild, je nach Auswahl: Wahrscheinlichkeit, darunter μ und σ."""
-        zeilen = [f"${self.formel()}$"] if self.wert_anzeigen and self.markiert else []
-        werte = [rf"{name} {_wert_formel(wert)}" for name, wert, an in
-                 ((r"\mu", self.mu, self.mu_anzeigen), (r"\sigma", self.sigma, self.sigma_anzeigen)) if an]
-        return zeilen + ([f"${r'\quad '.join(werte)}$"] if werte else [])
-
     def formel(self) -> str:
         """Hervorgehobener Bereich mit Wert (ohne $), z. B. P(X \\leq 3) \\approx 0{,}1719."""
         wert = self.wert()
         if wert is None:
             return ""
+        if self.markiert in SIGMA_BEREICHE:
+            von, bis = self.grenzen()
+            return rf"P({von} \leq X \leq {bis}) {_wert_formel(wert, 4)}"
         ereignis = {"gleich": f"X = {self.von}", "hoechstens": rf"X \leq {self.bis}",
                     "mindestens": rf"X \geq {self.von}",
                     "zwischen": rf"{self.von} \leq X \leq {self.bis}"}[self.markiert]
         return f"P({ereignis}) {_wert_formel(wert, 4)}"
+
+
+@dataclass
+class Normal(Verteilung):
+    """Normalverteilung: Glockenkurve (Dichte); ein Bereich kann als Fläche hervorgehoben werden."""
+    mu: float = 0.0
+    sigma: float = 1.0
+    farbe: str = "#1f4e9c"
+    staerke_pt: float = 1.5
+    deckkraft: float = 0.35  # der hervorgehobenen Fläche
+    # hervorgehoben: "" nichts, "hoechstens" X ≤ bis, "mindestens" X ≥ von, "zwischen" von ≤ X ≤ bis,
+    # "sigma1" … "sigma3" μ ± 1σ … 3σ
+    markiert: Literal["", "hoechstens", "mindestens", "zwischen", "sigma1", "sigma2", "sigma3"] = ""
+    von: float = -1.0
+    bis: float = 1.0
+    farbe_markiert: str = "#d68910"
+    schraffur: bool = False
+    schraffur_umgekehrt: bool = False
+    wert_anzeigen: bool = False
+    mu_anzeigen: bool = False
+    sigma_anzeigen: bool = False
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)
+    beschriftung_groesse_pt: float | None = None
+    beschriftung_hintergrund: bool = False
+    sichtbar: bool = True
+    id: str | None = None
+
+    def dichte(self, x):
+        return np.exp(-((np.asarray(x, dtype=float) - self.mu) / self.sigma) ** 2 / 2) / (
+            self.sigma * math.sqrt(2 * math.pi))
+
+    def grenzen(self) -> tuple[float, float] | None:
+        """Hervorgehobener Bereich (offene Seite: ±∞); None ohne Bereich."""
+        if not self.markiert:
+            return None
+        if self.markiert in SIGMA_BEREICHE:
+            return self.sigma_grenzen()
+        return (-math.inf if self.markiert == "hoechstens" else self.von,
+                math.inf if self.markiert == "mindestens" else self.bis)
+
+    def wert(self) -> float | None:
+        """Wahrscheinlichkeit des hervorgehobenen Bereichs."""
+        grenzen = self.grenzen()
+        if grenzen is None:
+            return None
+        a, b = ((g - self.mu) / (self.sigma * math.sqrt(2)) for g in grenzen)
+        if a >= b:
+            return 0.0
+        # erfc auf der passenden Seite, damit auch sehr kleine Wahrscheinlichkeiten stimmen
+        return (math.erfc(a) - math.erfc(b)) / 2 if a > 0 else (math.erfc(-b) - math.erfc(-a)) / 2
+
+    def formel(self) -> str:
+        """Hervorgehobener Bereich mit Wert (ohne $), z. B. P(X \\leq 1) \\approx 0{,}8413."""
+        wert = self.wert()
+        if wert is None:
+            return ""
+        von, bis = _zahl_formel(self.von), _zahl_formel(self.bis)
+        k = SIGMA_BEREICHE.get(self.markiert, 1)
+        abstand = r"\sigma" if k == 1 else rf"{k}\sigma"
+        sigma_bereich = rf"\mu{{-}}{abstand} \leq X \leq \mu{{+}}{abstand}"
+        ereignis = {**dict.fromkeys(SIGMA_BEREICHE, sigma_bereich),
+                    "hoechstens": rf"X \leq {bis}", "mindestens": rf"X \geq {von}",
+                    "zwischen": rf"{von} \leq X \leq {bis}"}[self.markiert]
+        ergebnis = _wert_formel(wert, 4)
+        if wert not in (0.0, 0.5):  # nur diese Werte sind genau, auch 0,99999… ist nicht gleich 1
+            ergebnis = ergebnis.replace("=", r"\approx")
+        return f"P({ereignis}) {ergebnis}"
 
 
 @dataclass
@@ -528,10 +616,10 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
-               Kreis: "kreis", Strecke: "strecke", Vektor: "vektor", Flaeche: "flaeche", Binomial: "binomial", Text: "text", Bereich: "bereich"}
+               Kreis: "kreis", Strecke: "strecke", Vektor: "vektor", Flaeche: "flaeche", Binomial: "binomial", Normal: "normal", Text: "text", Bereich: "bereich"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Vektor: 5, Punkt: 6, Flaeche: 1, Binomial: 1, Text: 7, Bereich: 1}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Vektor: 5, Punkt: 6, Flaeche: 1, Binomial: 1, Normal: 1, Text: 7, Bereich: 1}
 
 
 def _rang(e) -> int:
@@ -558,6 +646,8 @@ def ebenen_name(e) -> str:
         return flaechen_text(e)
     if isinstance(e, Binomial):
         return binomial_text(e)
+    if isinstance(e, Normal):
+        return normal_text(e)
     if isinstance(e, Text):
         return f"Text {e.text}"
     if isinstance(e, Bereich):
@@ -584,6 +674,15 @@ def vektor_formel(name: str) -> str:
 
 def binomial_text(e: "Binomial") -> str:
     return f"Binomialverteilung B({e.n}; {zahl_text(round(e.p, 4))})"
+
+
+def normal_text(e: "Normal") -> str:
+    return f"Normalverteilung μ = {zahl_text(round(e.mu, 4))}, σ = {zahl_text(round(e.sigma, 4))}"
+
+
+def _zahl_formel(wert: float) -> str:
+    """Zahl für mathtext: Dezimalkomma und Vorzeichen ohne zusätzlichen Abstand."""
+    return zahl_text(round(wert, 4)).replace(",", "{,}").replace("−", "{−}")
 
 
 def _wert_formel(wert: float, stellen: int = 2) -> str:
@@ -705,6 +804,14 @@ class Diagramm:
     @property
     def binomiale(self) -> list[Binomial]:
         return [e for e in self.ebenen if isinstance(e, Binomial)]
+
+    @property
+    def normale(self) -> list[Normal]:
+        return [e for e in self.ebenen if isinstance(e, Normal)]
+
+    @property
+    def verteilungen(self) -> list[Verteilung]:
+        return [e for e in self.ebenen if isinstance(e, Verteilung)]
 
     @property
     def texte(self) -> list[Text]:
@@ -845,13 +952,22 @@ class Diagramm:
 
     def binomial(self, n: int, p: float, achsen: bool = True, **einstellungen) -> Binomial:
         """Binomialverteilung; mit `achsen` werden die Achsen zu k und P(X = k) und passend eingeteilt."""
-        b = Binomial(n, p, **einstellungen)
-        self._einfuegen(b)
+        return self._verteilung(Binomial(n, p, **einstellungen), achsen)
+
+    def normalverteilung(self, mu: float = 0, sigma: float = 1, achsen: bool = True, **einstellungen) -> Normal:
+        """Glockenkurve; mit `achsen` heißt die y-Achse φ(x), und der Bereich passt zu μ und σ."""
+        if sigma <= 0:
+            raise ValueError("sigma muss größer als 0 sein")
+        return self._verteilung(Normal(mu, sigma, **einstellungen), achsen)
+
+    def _verteilung(self, v, achsen: bool):
+        self._einfuegen(v)
         if achsen:
             from . import autofokus
             autofokus.achsen_fuer_verteilung(self)
-            autofokus.anwenden(self, autofokus.vorschlag(self))
-        return b
+            if v.sichtbar:
+                autofokus.anwenden(self, autofokus.vorschlag(self))
+        return v
 
     def text(self, text: str, x: float = 0.0, y: float = 0.0, **einstellungen) -> Text:
         """Freier Text bei (x, y); mit lage="funktion", funktion=f über der Kurve, siehe Klasse Text."""
@@ -1118,7 +1234,7 @@ class Diagramm:
             "gitter": self._gitter, "achsen": self._achsen,
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
-            Kreis: self._kreis, Strecke: self._strecke, Vektor: self._vektor, Flaeche: self._flaeche, Binomial: self._binomial,
+            Kreis: self._kreis, Strecke: self._strecke, Vektor: self._vektor, Flaeche: self._flaeche, Binomial: self._binomial, Normal: self._normal,
             Text: self._text, Bereich: self._bereich,
         }
         for nummer, e in enumerate(self.ebenen):
@@ -1634,45 +1750,88 @@ class Diagramm:
         if text and zeigen.any():
             # ohne Wahrscheinlichkeit (oder wenn ihr Bereich nicht im Bild ist) über die ganze Verteilung
             mit_wert = b.wert_anzeigen and (zeigen & markiert).any()
-            self._binomial_text(ax, b, text, k[zeigen & markiert] if mit_wert else k[zeigen], p, zeigen)
+            stellen = k[zeigen & markiert] if mit_wert else k[zeigen]
 
-    def _binomial_text(self, ax, b: Binomial, zeilen: list[str], stellen, p, zeigen) -> None:
-        """Beschriftung über die Balken `stellen` schreiben; liegen sie neben dem höchsten Balken, dann auf
-        der freien Seite, damit der Text nicht in den höheren Balken steht. Reicht der Platz nach oben
-        nicht, kommt sie in die freie obere Ecke."""
+            def hoehe_bei(von, bis) -> float:
+                """Höchster sichtbarer Balken zwischen von und bis."""
+                nah = zeigen & (k + 0.5 > von) & (k - 0.5 < bis)
+                return float(p[nah].max()) if nah.any() else 0.0
+
+            # die Glockenkurve läuft über die Ecken der Balken hinaus: mehr Luft
+            self._verteilungs_text(ax, b, text, stellen[0] - 0.5, stellen[-1] + 0.5, int(np.argmax(p)), hoehe_bei,
+                                   3.0 if b.normalkurve else 1.5)
+
+    def _normal(self, ax, v: Normal, z: float) -> None:
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        grenzen = v.grenzen()
+        von, bis = (max(grenzen[0], x_a), min(grenzen[1], x_e)) if grenzen else (0, 0)
+        if von < bis:
+            xs = np.linspace(von, bis, 801)
+            unten, oben = np.clip(np.zeros_like(xs), y_a, y_e), np.clip(v.dichte(xs), y_a, y_e)
+            ax.fill_between(xs, unten, oben, color=v.farbe_markiert, alpha=v.deckkraft, linewidth=0, zorder=z,
+                            clip_on=False)
+            if v.schraffur:
+                ax.fill_between(xs, unten, oben, facecolor="none", edgecolor=v.farbe_markiert, linewidth=0,
+                                hatch="\\\\\\" if v.schraffur_umgekehrt else "///", zorder=z + 1, clip_on=False)
+            for x in grenzen:
+                if x_a <= x <= x_e:
+                    u, o = np.clip([0, float(v.dichte(x))], y_a, y_e)
+                    ax.plot([x, x], [u, o], color=v.farbe_markiert, linewidth=1.0, zorder=z + 2,
+                            solid_capstyle="butt", clip_on=False)
+        # um μ herum dichter, damit auch eine schmale Glocke im breiten Bild rund bleibt
+        xs = np.concatenate([np.linspace(x_a, x_e, 401), v.mu + v.sigma * np.linspace(-6, 6, 601)])
+        xs = np.unique(xs[(xs >= x_a) & (xs <= x_e)])
+        xs, ys = abschneiden(xs, v.dichte(xs), y_a, y_e)
+        ax.plot(xs, ys, color=v.farbe, linewidth=v.staerke_pt, zorder=z + 3, clip_on=False)
+
+        text = v.beschriftung()
+        if text:
+            links, rechts = v.mu - 2.5 * v.sigma, v.mu + 2.5 * v.sigma
+            if v.wert_anzeigen and von < bis:  # offene Seiten nur so weit, wie man die Fläche sieht
+                links = von if grenzen[0] > -math.inf else min(links, bis - v.sigma)
+                rechts = bis if grenzen[1] < math.inf else max(rechts, von + v.sigma)
+            if rechts > x_a and links < x_e:
+                self._verteilungs_text(ax, v, text, links, rechts, v.mu,
+                                       lambda a, b: float(v.dichte(min(max(v.mu, a), b))), 1.5)
+
+    def _verteilungs_text(self, ax, b: Verteilung, zeilen: list[str], von: float, bis: float, gipfel: float,
+                          hoehe_bei, luft_mm: float) -> None:
+        """Beschriftung über den Bereich von … bis schreiben; liegt er neben dem Gipfel, dann auf der freien
+        Seite. Passt sie dort nicht (y-Achse mit Zahlen im Weg, oben zu wenig Platz), rückt sie nur so weit
+        zur Seite wie nötig."""
         x_a, x_e, _, y_e = self._zeichenrand()
-        links, rechts = max(stellen[0] - 0.5, x_a), min(stellen[-1] + 0.5, x_e)
-        gipfel = int(np.argmax(p))
+        links, rechts = max(von, x_a), min(bis, x_e)
         schrift_pt = b.beschriftung_groesse_pt or self.achsen.schriftgroesse_pt
-        platz_mm = 34 * schrift_pt / 11  # etwa so breit ist der Text
-        k = np.arange(b.n + 1)
-        luft = self._mm_y(3.0 if b.normalkurve else 1.5)  # die Glockenkurve läuft über die Ecken der Balken hinaus
+        messen, schrift = MathTextParser("path"), FontProperties(size=schrift_pt)
+        breite = self._mm_x(max(messen.parse(zeile, 72, schrift).width for zeile in zeilen) * 25.4 / 72)
+        text_hoehe = self._mm_y(1.55 * len(zeilen) * schrift_pt * 25.4 / 72)
+        achse = self._achsen_lage()[0]
 
-        def hoehe_bei(von, bis) -> float:
-            """Höchster sichtbarer Balken zwischen von und bis."""
-            nah = zeigen & (k + 0.5 > von) & (k - 0.5 < bis)
-            return float(p[nah].max()) if nah.any() else 0.0
+        def unterkante(x: float) -> float:
+            """So tief darf der Text stehen, wenn er bei x beginnt."""
+            return min(hoehe_bei(x - self._mm_x(1), x + breite + self._mm_x(1)), y_e) + self._mm_y(luft_mm)
 
-        if stellen[-1] < gipfel and (rechts - x_a) * self._mm_pro_x() >= platz_mm:
-            x, ha, hoehe = rechts - self._mm_x(0.5), "right", p[stellen].max()
-        elif stellen[0] > gipfel and (x_e - links) * self._mm_pro_x() >= platz_mm:
-            x, ha, hoehe = links + self._mm_x(0.5), "left", p[stellen].max()
-        else:  # mittig, hoch genug für alle Balken unter dem Text
-            x, ha = (links + rechts) / 2, "center"
-            hoehe = max(hoehe_bei(x - self._mm_x(platz_mm / 2), x + self._mm_x(platz_mm / 2)), p[stellen].max())
-        y = min(hoehe, y_e) + luft
-        text_hoehe = self._mm_y(1.4 * len(zeilen) * schrift_pt * 25.4 / 72)
-        if len(zeilen) > 1 and y + text_hoehe > y_e:
-            x0 = self._achsen_lage()[0]
-            unten = y_e - text_hoehe - self._mm_y(1)
-            ecken = [("right", x_e - self._mm_x(1), x_e - self._mm_x(platz_mm + 1), x_e),
-                     ("left", x0 + self._mm_x(1.5), x0, x0 + self._mm_x(platz_mm + 1.5))]
-            if gipfel - x0 > x_e - gipfel:  # Berg liegt rechts: zuerst links versuchen
-                ecken.reverse()
-            for seite, x_ecke, von, bis in ecken:
-                if hoehe_bei(von, bis) + luft <= unten:
-                    x, ha, y = x_ecke, seite, unten
-                    break
+        if bis <= gipfel:  # x: linker Rand des Textes
+            x = rechts - self._mm_x(0.5) - breite
+        elif von >= gipfel:
+            x = links + self._mm_x(0.5)
+        else:
+            x = (links + rechts - breite) / 2
+        wunsch = x
+        stellen = [wunsch, achse + self._mm_x(1), *np.arange(x_a, x_e - breite, self._mm_x(0.5))]
+        frei = [s for s in stellen if x_a <= s and s + breite <= x_e
+                and (s >= achse + self._mm_x(0.9) or s + breite <= achse - self._mm_x(9))]
+        # am liebsten ganz im Bild; geht das nirgends, darf der Text oben etwas hinausragen
+        frei = [s for s in frei if unterkante(s) + text_hoehe <= y_e] or frei
+        if frei:
+            x = min(frei, key=lambda s: abs(s - wunsch) + (self._mm_x(1) if s < wunsch else 0))  # im Zweifel rechts
+        y = unterkante(x)
+        if x > wunsch or (x == wunsch and von >= gipfel):
+            ha = "left"
+        elif x < wunsch or bis <= gipfel:
+            x, ha = x + breite, "right"
+        else:
+            x, ha = x + breite / 2, "center"
         x, y = self._verschoben(b, x, y)
         ax.text(x, y, "\n".join(zeilen), ha=ha, va="bottom", color="black", zorder=10_000,
                 clip_on=False, **self._textstil(b))
