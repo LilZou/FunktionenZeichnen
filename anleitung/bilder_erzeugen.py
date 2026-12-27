@@ -35,6 +35,25 @@ def beispiele() -> None:
     d.flaeche(f, -1, 2, unten=g, beschriftung="inhalt", beschriftung_versatz=(2.5, 6))
     d.speichern(ORDNER / "beispiel_flaeche.png")
 
+    d = Diagramm(**achsen((-1, 5), (-1, 5)))
+    a = d.vektor(3, 1, name="a", farbe="#1f4e9c")
+    b = d.vektor(1, 3, bezug=a, name="b", farbe="#c0392b")
+    d.vektor(1, 1, ende_bezug=b, name="s", farbe="#1e8449")  # vom Ursprung zur Spitze von b
+    d.speichern(ORDNER / "beispiel_vektoren.png")
+
+    d = Diagramm(**achsen((-1, 5), (-1, 5)))
+    f = d.funktion("0,25x^2+0,5", beschriftung="$K_f$", beschriftung_x=3.6)
+    d.flaeche(f, 0, 4, streifen="beide", streifen_anzahl=4)
+    d.speichern(ORDNER / "beispiel_summen.png")
+
+    d = Diagramm(**achsen((-5, 5), (-5, 5)))
+    d.binomial(10, 0.5, markiert="zwischen", von=3, bis=7, wert_anzeigen=True)
+    d.speichern(ORDNER / "beispiel_binomial.png")
+
+    d = Diagramm(**achsen((-5, 5), (-5, 5)))
+    d.normalverteilung(0, 1, markiert="sigma1", wert_anzeigen=True)
+    d.speichern(ORDNER / "beispiel_normal.png")
+
     laden(Path(__file__).parent.parent / "beispiele" / "einheitskreis.toml").speichern(
         ORDNER / "beispiel_einheitskreis.png")
 
