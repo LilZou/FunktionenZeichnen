@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagramm import (FESTE_EBENEN, Bereich, Diagramm, Flaeche, Text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
+from ..diagramm import (FESTE_EBENEN, Bereich, Binomial, Diagramm, Flaeche, Text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
                         zahl_text)
+from .. import autofokus
 from ..term import RESERVIERTE_NAMEN, bezug_muster, stammfunktions_namen, term_einlesen
 from .eingaben import (
     FEHLER_STIL,
@@ -1535,6 +1536,96 @@ class FlaecheFormular(Formular):
         self.geaendert.emit()
 
 
+class BinomialFormular(Formular):
+    verteilung_geaendert = Signal(bool)  # n oder p geändert; True: Bereich mit anpassen
+    MARKIERT = {"nichts": "", "P(X = k)": "gleich", "P(X ≤ k)": "hoechstens", "P(X ≥ k)": "mindestens",
+                "P(a ≤ X ≤ b)": "zwischen"}
+
+    def __init__(self, d: Diagramm, b: Binomial):
+        super().__init__("Binomialverteilung")
+        self.d, self.b = d, b
+        self.n = Zahl(b.n, minimum=1, maximum=1000, schritt=1, dezimalen=0)
+        self.n.valueChanged.connect(lambda w: self._parameter("n", round(w)))
+        self.form.addRow("n", self.n)
+        self.p = Zahl(b.p, minimum=0, maximum=1, schritt=0.05, dezimalen=4)
+        self.p.setToolTip("Trefferwahrscheinlichkeit, z. B. 0,3 oder 1/6")
+        self.p.valueChanged.connect(lambda w: self._parameter("p", round(w, 12)))
+        self.form.addRow("p", self.p)
+        self.kennwerte = hinweis("")
+        self.form.addRow("", self.kennwerte)
+
+        self.markiert = self.auswahl(b, "markiert", "Hervorheben", self.MARKIERT)
+        self.markiert.currentIndexChanged.connect(lambda _: self._zeigen())
+        zeile = QHBoxLayout()
+        zeile.setContentsMargins(0, 0, 0, 0)
+        self.grenzen = {}
+        for attr in ("von", "bis"):
+            wort = QLabel()
+            feld = Zahl(getattr(b, attr), minimum=0, maximum=1000, schritt=1, dezimalen=0)
+            feld.valueChanged.connect(lambda w, a=attr: self._setze(b, a, round(w)))
+            zeile.addWidget(wort)
+            zeile.addWidget(feld, 1)
+            self.grenzen[attr] = (wort, feld)
+        self.grenzen_zeile = QWidget()
+        self.grenzen_zeile.setLayout(zeile)
+        self.form.addRow("", self.grenzen_zeile)
+        im_bild = QHBoxLayout()
+        kaestchen = []
+        for attr, text, tipp in (("wert_anzeigen", "P(…)", "Wahrscheinlichkeit des hervorgehobenen Bereichs"),
+                                 ("mu_anzeigen", "μ", "Erwartungswert (Mittelwert)"),
+                                 ("sigma_anzeigen", "σ", "Standardabweichung")):
+            feld = QCheckBox(text)
+            feld.setToolTip(tipp + " ins Bild schreiben")
+            feld.setChecked(getattr(b, attr))
+            feld.toggled.connect(lambda an, a=attr: self._setze(b, a, an))
+            im_bild.addWidget(feld)
+            kaestchen.append(feld)
+        im_bild.addStretch()
+        self.wert, self.mu, self.sigma = kaestchen
+        self.form.addRow("Beschriftung", im_bild)
+        self.farbe(b, "farbe", "Farbe")
+        self.farbe_markiert = self.farbe(b, "farbe_markiert", "Bereich")
+        self.schraffur = self.schalter(b, "schraffur", "Bereich schraffieren (Schwarz-Weiß-Druck)")
+        self.schalter(b, "normalkurve", "Glockenkurve (Normalverteilung) dazu").setToolTip(
+            "Dichte der Normalverteilung mit gleichem μ und σ – folgt n und p")
+
+        erweitert = Aufklapper()
+        self.zahl(b, "breite", "Balkenbreite", form=erweitert.form, minimum=0.05, maximum=1, schritt=0.1).setToolTip(
+            "Bei 1 berühren sich die Balken, und ihre Fläche ist die Wahrscheinlichkeit")
+        deckkraft = Zahl(b.deckkraft * 100, minimum=0, maximum=100, schritt=5, dezimalen=0, einheit="%")
+        deckkraft.valueChanged.connect(lambda w: self._setze(b, "deckkraft", w / 100))
+        erweitert.form.addRow("Deckkraft", deckkraft)
+        self.farbe(b, "farbe_normalkurve", "Glockenkurve", form=erweitert.form)
+        self.schalter(b, "schraffur_umgekehrt", "Schraffur andersherum (\\\\\\ statt ///)", form=erweitert.form)
+        beschriftung_feinjustage(self, b, erweitert.form)
+        self.aussen.addWidget(erweitert)
+        self._zeigen()
+        self.ende()
+
+    def _parameter(self, attr: str, wert) -> None:
+        # nur mitführen, wenn der Bereich noch der automatische ist – sonst hat ihn jemand eingestellt
+        anpassen = autofokus.passt_genau(self.d)
+        setattr(self.b, attr, wert)
+        self._zeigen()
+        self.verteilung_geaendert.emit(anpassen)
+
+    def _zeigen(self) -> None:
+        b = self.b
+        self.kennwerte.setText(f"μ = {zahl_text(round(b.mu, 4))}, σ {'=' if abs(b.sigma - round(b.sigma, 4)) < 1e-9 else '≈'} "
+                               f"{zahl_text(round(b.sigma, 4))}")
+        an = bool(b.markiert)
+        self.form.setRowVisible(self.grenzen_zeile, an)
+        self.wert.setEnabled(an)
+        for feld in (self.farbe_markiert, self.schraffur):
+            self.form.setRowVisible(feld, an)
+        zwischen = b.markiert == "zwischen"
+        for attr, wort, noetig in (("von", "a =", b.markiert in ("gleich", "mindestens", "zwischen")),
+                                   ("bis", "b =", b.markiert in ("hoechstens", "zwischen"))):
+            self.grenzen[attr][0].setText(wort if zwischen else "k =")
+            for teil in self.grenzen[attr]:
+                teil.setVisible(noetig)
+
+
 class SpaeterFormular(Formular):
     def __init__(self, titel: str):
         super().__init__(titel)
@@ -1674,6 +1765,8 @@ def formular_fuer(d: Diagramm, element) -> Formular:
         return VektorFormular(d, element)
     if isinstance(element, Flaeche):
         return FlaecheFormular(d, element)
+    if isinstance(element, Binomial):
+        return BinomialFormular(d, element)
     if isinstance(element, Text):
         return TextFormular(d, element)
     if isinstance(element, Bereich):

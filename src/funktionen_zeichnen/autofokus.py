@@ -280,8 +280,67 @@ def y_bereich(d, funktionen, von: float, bis: float) -> tuple[float, float]:
     return unten, oben
 
 
+K_ACHSE, P_ACHSE = "$k$", "$P(X=k)$"
+
+
+def achsen_fuer_verteilung(d) -> None:
+    """Achsen heißen k und P(X = k) statt x und y (eigene Beschriftungen bleiben); Zahlen erst ab k = 0."""
+    if d.x.beschriftung in (None, "", "$x$"):
+        d.x.beschriftung = K_ACHSE
+    if d.y.beschriftung in (None, "", "$y$"):
+        d.y.beschriftung = P_ACHSE
+    d.x.pi_einheit = d.y.pi_einheit = False
+    d.x.skala_von = 0.0
+
+
+def achsen_ohne_verteilung(d) -> None:
+    """Nach dem Entfernen der letzten Verteilung: wieder x und y."""
+    if d.x.beschriftung == K_ACHSE:
+        d.x.beschriftung = "$x$"
+    if d.y.beschriftung == P_ACHSE:
+        d.y.beschriftung = "$y$"
+    if d.x.skala_von == 0 and not d.kreise:  # beim Einheitskreis soll links auch keine Skala stehen
+        d.x.skala_von = None
+
+
+def _verteilungs_vorschlag(verteilungen) -> Vorschlag:
+    """Alle Balken, die man sehen kann; bei großem n also nur der Teil um den Erwartungswert."""
+    von, bis, hoechste = [], [], []
+    for b in verteilungen:
+        p = b.wahrscheinlichkeiten()
+        k = np.nonzero(p >= 1e-3 * p.max())[0] if b.n > 20 else np.array([0, b.n])
+        von.append(int(k[0]))
+        bis.append(int(k[-1]))
+        hoechste.append(float(p.max()))
+    links, rechts, hoch = min(von), max(bis), max(hoechste)
+    if links < 0.3 * rechts:
+        links = 0  # der Ursprung ist nah genug, um ihn mitzuzeigen
+    runde = [m * 10 ** e for e in range(0, 5) for m in (1, 2, 5)]
+    schritt = next(s for s in runde if (rechts - links + 2) / s <= 14)
+    start = math.floor((links - 0.5) / schritt) * schritt
+    ende = math.ceil((rechts + 0.5) / schritt) * schritt
+    y_schritt = next(s for s in (m * 10.0 ** e for e in range(-4, 1) for m in (1, 2, 5)) if 1.08 * hoch / s <= 7)
+    y_ende = math.ceil(1.08 * hoch / y_schritt) * y_schritt
+    return Vorschlag(start, ende, schritt, 0, round(y_ende, 10), round(y_schritt, 10))
+
+
+def _bereich(d) -> tuple[float, ...]:
+    return d.x.start, d.x.ende, d.x.schritt, d.y.start, d.y.ende, d.y.schritt
+
+
+def passt_genau(d) -> bool:
+    """Ist der Bereich noch so, wie „Auto-Zoom“ ihn einstellt (also nicht von Hand verändert)?"""
+    v = vorschlag(d)
+    return v is not None and np.allclose(
+        _bereich(d), (v.x_start, v.x_ende, v.x_schritt, v.y_start, v.y_ende, v.y_schritt), atol=1e-9)
+
+
 def vorschlag(d, funktionen=None) -> Vorschlag | None:
-    """Bereich, in dem alle (sichtbaren) Funktionen gut zu sehen sind; None ohne Funktionen."""
+    """Bereich, in dem alle (sichtbaren) Funktionen gut zu sehen sind; None ohne Funktionen.
+    Gibt es eine Verteilung, richtet er sich nur nach ihr: Funktionen sind dann nur Ergänzungen."""
+    verteilungen = [b for b in d.binomiale if b.sichtbar]
+    if verteilungen:
+        return _verteilungs_vorschlag(verteilungen)
     funktionen = [f for f in (funktionen if funktionen is not None else d.funktionen) if f.sichtbar]
     if not funktionen:
         return None

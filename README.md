@@ -207,6 +207,13 @@ liegt), Teile unter der x-Achse zählen negativ – dort ragen deshalb die Recht
 Kurve hinaus. Beide Summen haben eine eigene Farbe. Das Kärtchen und auf Wunsch die Beschriftung zeigen die
 Werte U_n und O_n. In Python: `d.flaeche(f, 0, 2, streifen="beide", streifen_anzahl=4, beschriftung="summe")`.
 
+**Binomialverteilung:** „+ Element → Binomialverteilung“ zeichnet P(X = k) als Balken über k (Breite 1, einstellbar).
+Die Achsen heißen dann k und P(X = k), und der Bereich passt sich an n und p an, solange er nicht von Hand
+verstellt wird (Auto-Zoom stellt ihn wieder her; eigene Achsenbeschriftungen bleiben). Hervorheben lassen sich
+P(X = k), P(X ≤ k), P(X ≥ k) und P(a ≤ X ≤ b); ins Bild schreiben lassen sich
+der Wert, μ und σ. Dazu gibt es auf Wunsch die Glockenkurve der Normalverteilung mit gleichem μ und σ. In Python:
+`d.binomial(10, 0.5, markiert="zwischen", von=3, bis=7, wert_anzeigen=True, normalkurve=True)`.
+
 **Hilfslinien / Bereich markieren:** senkrechte (x = …) oder waagrechte (y = …) gestrichelte Linien bis
 zum Bildrand, der Bereich dazwischen auf Wunsch eingefärbt (Deckkraft 0 %: nur Linien) – z. B. für
 Bewegungsabschnitte im s-t-Diagramm. **Text:** freier Text an Koordinaten, fest im Bild (mm von links

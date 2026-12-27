@@ -664,7 +664,7 @@ def test_werkzeugleiste_symbole_und_texte(fenster):
 def test_element_menue_gruppen(fenster):
     aktionen = fenster.knopf_element.menu().actions()
     koepfe = [a.defaultWidget().text() for a in aktionen if hasattr(a, "defaultWidget")]
-    assert koepfe == ["Punkte und Formen", "An einer Funktion", "Winkel", "Beschriften und markieren"]
+    assert koepfe == ["Punkte und Formen", "An einer Funktion", "Winkel", "Stochastik", "Beschriften und markieren"]
     next(a for a in aktionen if a.text().strip().startswith("Punkt (")).trigger()
     assert len(fenster.d.punkte) == 1 and fenster.d.punkte[0].auf is None  # ohne Funktion: freier Punkt
 
@@ -1061,3 +1061,44 @@ def test_summe_beginnt_auf_dem_raster(fenster):
     assert (fenster.d.flaechen[0].von, fenster.d.flaechen[0].bis) == (-2, 2)
     fenster.flaeche_hinzufuegen()                               # die normale Fläche bleibt genau
     assert fenster.d.flaechen[1].bis == pytest.approx(6 ** 0.5, abs=1e-6)
+
+
+def test_binomialverteilung_stellt_die_achsen_um(fenster):
+    from funktionen_zeichnen.gui.eigenschaften import BinomialFormular
+
+    d = fenster.d
+    fenster.binomial_hinzufuegen()
+    b = d.binomiale[0]
+    assert (d.x.beschriftung, d.y.beschriftung) == ("$k$", "$P(X=k)$")
+    assert (d.x.start, d.x.ende, d.y.start) == (-1, 11, 0) and d.y.ende == pytest.approx(0.3)
+    werte = [f.value() for f, a, n in fenster.koordinaten.felder if a is d.x and n in ("start", "ende")]
+    assert werte == [-1, 11]                                    # Felder links zeigen den neuen Bereich
+
+    formular = fenster.eigenschaften.widget()
+    assert isinstance(formular, BinomialFormular)
+    formular.n.setValue(50)                                     # Bereich geht mit
+    assert d.x.ende > 30
+    d.x.ende = 60
+    fenster._bereich_per_hand()
+    formular.p.setValue(0.2)                                    # von Hand eingestellt: bleibt
+    assert d.x.ende == 60 and b.p == 0.2 and "μ = 10" in formular.kennwerte.text()
+    fenster.alles_zeigen()                                      # Auto-Zoom passt wieder an
+    assert d.x.ende < 30
+
+    formular.markiert.setCurrentText("P(X ≤ k)")
+    assert formular.grenzen["von"][1].isHidden() and not formular.grenzen["bis"][1].isHidden()
+    assert not fenster.liste.kaertchen(fenster.liste.currentRow()).anzeige.pixmap().isNull()
+
+    fenster.entfernen()                                         # letzte Verteilung weg: wieder x und y
+    assert (d.x.beschriftung, d.y.beschriftung) == ("$x$", "$y$")
+    assert (d.x.start, d.x.ende, d.y.start, d.y.ende) == (-5, 5, -5, 5) and d.x.skala_von is None
+
+
+def test_funktion_neben_verteilung_verstellt_den_bereich_nicht(fenster):
+    fenster.binomial_hinzufuegen()
+    d = fenster.d
+    vorher = (d.x.start, d.x.ende, d.y.start, d.y.ende)
+    d.funktion("x^2")
+    fenster._autofokus_pruefen()
+    fenster.alles_zeigen()
+    assert (d.x.start, d.x.ende, d.y.start, d.y.ende) == vorher

@@ -38,8 +38,8 @@ from PySide6.QtWidgets import (
 
 from .. import autofokus
 from ..datei import DateiFehler, aus_dict, laden, speichern_toml, toml_text
-from ..diagramm import (Achse, Bereich, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
-                        FARBEN, _gerade_m_b, flaechen_text, zahl_text)
+from ..diagramm import (Achse, Bereich, Binomial, binomial_text, Diagramm, Flaeche, Text, bereich_text, Funktion, Kreis, Punkt, Steigungsdreieck, Strecke, Vektor, Winkel,
+                        FARBEN, _gerade_m_b, _wert_formel, flaechen_text, zahl_text)
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
@@ -96,6 +96,8 @@ def anzeige_name(e) -> str:
         return f"Vektor {lesbar(e.name) or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
+    if isinstance(e, Binomial):
+        return binomial_text(e)
     if isinstance(e, Text):
         return f"Text „{lesbar(e.text)}“"
     if isinstance(e, Bereich):
@@ -292,6 +294,8 @@ class Hauptfenster(QMainWindow):
                 ("Schnittwinkel zweier Geraden", self.schnittwinkel_hinzufuegen),
                 ("Winkel am Kreis", self.kreiswinkel_hinzufuegen),
                 ("Freier Winkel", self.freier_winkel_hinzufuegen))),
+            ("Stochastik", (
+                ("Binomialverteilung", self.binomial_hinzufuegen),)),
             ("Beschriften und markieren", (
                 ("Text", self.text_hinzufuegen),
                 ("Hilfslinien / Bereich markieren", self.bereich_hinzufuegen))),
@@ -387,22 +391,26 @@ class Hauptfenster(QMainWindow):
         if karte is not None and not karte.bearbeitet():
             self._auswahl_geaendert(self.liste.currentRow())
 
-    def _diagramm_setzen(self, d: Diagramm, pfad: Path | None, auswahl_id: str | None = None,
-                         verlauf_neu: bool = True) -> None:
-        self.d, self.pfad = d, pfad
+    def koordinaten_neu(self) -> None:
+        """Abschnitt „Koordinatensystem“ neu aufbauen (neues Diagramm, Achsen umgestellt)."""
         while self.koordinaten_platz.count():
             alt = self.koordinaten_platz.takeAt(0).widget()
             if alt:
                 alt.deleteLater()
-        if verlauf_neu:  # neues Diagramm: Autofokus darf; geöffnete Datei: Bereich ist gewollt
-            self._bereich_von_hand = pfad is not None
-            self._verworfen: set = set()
-            self.vorschau.massstab_vergessen()
-        self.koordinaten = KoordinatenFormular(d, offen=self._koordinaten_offen)
+        self.koordinaten = KoordinatenFormular(self.d, offen=self._koordinaten_offen)
         self.koordinaten.groesse_geaendert.connect(self._groesse_geaendert)
         self.koordinaten.umgeklappt.connect(self._koordinaten_umgeklappt)
         self.koordinaten.geaendert.connect(self._bereich_per_hand)
         self.koordinaten_platz.addWidget(self.koordinaten)
+
+    def _diagramm_setzen(self, d: Diagramm, pfad: Path | None, auswahl_id: str | None = None,
+                         verlauf_neu: bool = True) -> None:
+        self.d, self.pfad = d, pfad
+        if verlauf_neu:  # neues Diagramm: Autofokus darf; geöffnete Datei: Bereich ist gewollt
+            self._bereich_von_hand = pfad is not None
+            self._verworfen: set = set()
+            self.vorschau.massstab_vergessen()
+        self.koordinaten_neu()
         funktionen = d.funktionen
         auswahl = funktionen[-1] if funktionen else "gitter"
         if auswahl_id is not None:
@@ -458,7 +466,7 @@ class Hauptfenster(QMainWindow):
             formeln = self.d.summen_formeln(fl)
             return "$" + r"\quad ".join(formeln) + "$" if formeln else ""
         if fl.betrag:
-            return self.d.integral_text(fl)[:-1] + rf"\quad A {self.d._wert_formel(self.d.flaecheninhalt(fl))}$"
+            return self.d.integral_text(fl)[:-1] + rf"\quad A {_wert_formel(self.d.flaecheninhalt(fl))}$"
         return self.d.integral_mit_wert(fl)
 
     def _formular_fuer_funktion(self, f):
@@ -507,6 +515,8 @@ class Hauptfenster(QMainWindow):
         formular.geaendert.connect(self._etwas_geaendert)
         if hasattr(formular, "neue_funktion"):
             formular.neue_funktion.connect(self._funktion_aus_term)
+        if hasattr(formular, "verteilung_geaendert"):
+            formular.verteilung_geaendert.connect(self._verteilung_geaendert)
         for feld in formular.findChildren(QComboBox):  # lange Einträge sollen die Seite nicht breit machen
             feld.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             feld.setMinimumContentsLength(8)
@@ -561,8 +571,14 @@ class Hauptfenster(QMainWindow):
             ergebnis.append(f)
         return ergebnis
 
+    def _sichtbare_verteilungen(self) -> list[Binomial]:
+        return [b for b in self.d.binomiale if b.sichtbar]
+
     def _autofokus_pruefen(self) -> None:
         """Nach einer Tipp-Pause: Liegen Funktionen außerhalb? Bei der ersten Funktion gleich anpassen."""
+        if self._sichtbare_verteilungen():  # der Bereich richtet sich nach der Verteilung
+            self.vorschau.hinweis(None)
+            return
         funktionen = self._sichtbare_funktionen()
         schlecht = [f for f in funktionen if not autofokus.gut_sichtbar(self.d, f)]
         if not schlecht:
@@ -623,7 +639,7 @@ class Hauptfenster(QMainWindow):
     def alles_zeigen(self) -> None:
         """Strg+Umschalt+A: Bereich so wählen, dass alle sichtbaren Funktionen gut zu sehen sind."""
         funktionen = self._sichtbare_funktionen()
-        if not funktionen:
+        if not funktionen and not self._sichtbare_verteilungen():
             self._hinweis("Es gibt noch keine (sichtbare) Funktion.")
             return
         self._bereich_anpassen(funktionen)
@@ -820,6 +836,20 @@ class Hauptfenster(QMainWindow):
             formular.text_feld.setFocus()
             formular.text_feld.selectAll()
 
+    def binomial_hinzufuegen(self) -> None:
+        """Verteilung mit passenden Achsen: k und P(X = k), Bereich so, dass alle Balken zu sehen sind."""
+        nummer = len(self.d.binomiale)
+        b = self.d.binomial(10, 0.5, achsen=False, von=3, bis=7, farbe=FARBEN[(0, 2, 4)[nummer % 3]])
+        autofokus.achsen_fuer_verteilung(self.d)
+        self._liste_fuellen(auswahl=b)
+        self._verteilung_geaendert(True)
+        self.koordinaten_neu()
+
+    def _verteilung_geaendert(self, anpassen: bool) -> None:
+        """n oder p geändert: Bereich mitführen, solange ihn niemand von Hand verstellt hat."""
+        if not (anpassen and self._bereich_anpassen(self._sichtbare_funktionen())):
+            self._etwas_geaendert()
+
     def summe_hinzufuegen(self) -> None:
         """Wie eine Fläche, aber mit Grenzen auf dem x-Raster, damit die Streifen gut abzulesen sind.
         Zunächst nur die Obersumme ohne Beschriftung, damit das Bild ruhig bleibt."""
@@ -879,6 +909,12 @@ class Hauptfenster(QMainWindow):
         for v in self.d.vektoren:  # Vektoren bleiben stehen, nur die Verbindung wird gelöst
             self.d.vektor_loesen(v, weg)
         self.d.ebenen = [a for a in self.d.ebenen if not any(a is w for w in weg)]
+        if isinstance(e, Binomial) and not self.d.binomiale:
+            autofokus.achsen_ohne_verteilung(self.d)
+            if all(isinstance(a, str) for a in self.d.ebenen):  # leeres Blatt: Standardbereich
+                self.vorschau_zuruecksetzen()
+                self._bereich_von_hand = False
+            self.koordinaten_neu()
         zeile = min(self.liste.currentRow(), len(self.d.ebenen) - 1)
         self._liste_fuellen(auswahl=self._element(zeile))
         self._etwas_geaendert()

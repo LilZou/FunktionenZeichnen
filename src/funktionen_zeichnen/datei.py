@@ -32,6 +32,7 @@ from .diagramm import (
     Achse,
     AchsenStil,
     Bereich,
+    Binomial,
     Diagramm,
     Funktion,
     Gitter,
@@ -54,7 +55,7 @@ VERSION = 1
 _EINSTELLUNGEN = {"x_achse": Achse, "y_achse": Achse, "gitter": Gitter, "achsen": AchsenStil}
 # Reihenfolge beim Laden: erst Funktionen und Kreise, weil andere Elemente auf sie verweisen
 _ELEMENTE = {"funktion": Funktion, "kreis": Kreis, "punkt": Punkt, "steigungsdreieck": Steigungsdreieck,
-             "winkel": Winkel, "strecke": Strecke, "vektor": Vektor, "flaeche": Flaeche, "text": Text, "bereich": Bereich}
+             "winkel": Winkel, "strecke": Strecke, "vektor": Vektor, "flaeche": Flaeche, "binomial": Binomial, "text": Text, "bereich": Bereich}
 _VERWEIS_FUNKTION = {"auf", "funktion", "funktion1", "funktion2", "oben", "unten"}
 _VERWEIS_KREIS = {"kreis", "kreis1", "kreis2"}
 _PAARE = {"scheitel", "punkt1", "punkt2", "mittelpunkt", "anfang", "beschriftung_versatz"}
@@ -69,10 +70,11 @@ _ZAHL_FELDER = {
     Vektor: {"dx", "dy"},
     Flaeche: {"von", "bis"},
     Text: {"x", "y"},
+    Binomial: {"p"},
     Bereich: {"von", "bis"},
 }
 _IMMER = {Achse: ("start", "ende", "schritt", "beschriftung"), Funktion: ("term",),
-          Winkel: ("art", "beschriftung"), Vektor: ("dx", "dy")}
+          Winkel: ("art", "beschriftung"), Vektor: ("dx", "dy"), Binomial: ("n", "p")}
 
 
 class DateiFehler(ValueError):
@@ -321,6 +323,8 @@ def aus_dict(daten: dict) -> Diagramm:
                     d.winkel_geometrie(element)
                 if name == "strecke":
                     d.strecken_punkte(element)
+                if name == "binomial":
+                    _pruefe_binomial(element)
                 if name == "flaeche" and element.streifen not in ("", "unter", "ober", "beide"):
                     raise ValueError(f"streifen: {element.streifen!r} geht nicht – erlaubt sind unter, ober, beide")
                 if name == "flaeche" and not (type(element.streifen_anzahl) is int
@@ -355,6 +359,19 @@ def aus_dict(daten: dict) -> Diagramm:
     if "ebenen" in daten:
         _ordne(d, daten["ebenen"])
     return d
+
+
+def _pruefe_binomial(b: Binomial) -> None:
+    if type(b.n) is not int or not 1 <= b.n <= 1000:
+        raise ValueError("n muss eine ganze Zahl zwischen 1 und 1000 sein")
+    if isinstance(b.p, bool) or not isinstance(b.p, (int, float)) or not 0 <= b.p <= 1:
+        raise ValueError("p muss eine Zahl zwischen 0 und 1 sein")
+    if type(b.von) is not int or type(b.bis) is not int:
+        raise ValueError("von und bis müssen ganze Zahlen sein")
+    if b.markiert not in ("", "gleich", "hoechstens", "mindestens", "zwischen"):
+        raise ValueError(f"markiert: {b.markiert!r} geht nicht – erlaubt sind gleich, hoechstens, mindestens, zwischen")
+    if isinstance(b.breite, bool) or not isinstance(b.breite, (int, float)) or not 0 < b.breite <= 1:
+        raise ValueError("breite muss größer als 0 und höchstens 1 sein")
 
 
 def _naechste_farbe(d: Diagramm) -> str:

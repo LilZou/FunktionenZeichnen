@@ -313,6 +313,85 @@ class Flaeche:
 
 
 @dataclass
+class Binomial:
+    """Binomialverteilung: Balken mit P(X = k) mittig über k; ein Bereich kann hervorgehoben werden."""
+    n: int = 10
+    p: float = 0.5
+    farbe: str = "#1f4e9c"
+    breite: float = 1.0  # Balkenbreite; bei 1 ist die Fläche des Balkens die Wahrscheinlichkeit
+    deckkraft: float = 0.35
+    # hervorgehoben: "" nichts, "gleich" X = von, "hoechstens" X ≤ bis, "mindestens" X ≥ von, "zwischen" von ≤ X ≤ bis
+    markiert: Literal["", "gleich", "hoechstens", "mindestens", "zwischen"] = ""
+    von: int = 0
+    bis: int = 0
+    farbe_markiert: str = "#d68910"
+    schraffur: bool = False  # hervorgehobene Balken schraffieren (gut für Schwarz-Weiß-Druck)
+    schraffur_umgekehrt: bool = False  # Schraffur \\\ statt ///
+    wert_anzeigen: bool = False  # z. B. P(3 ≤ X ≤ 7) ≈ 0,8906 über die hervorgehobenen Balken schreiben
+    mu_anzeigen: bool = False  # Erwartungswert und Standardabweichung in die Beschriftung aufnehmen
+    sigma_anzeigen: bool = False
+    normalkurve: bool = False  # Glockenkurve mit gleichem Erwartungswert und gleicher Standardabweichung
+    farbe_normalkurve: str = "#c0392b"
+    beschriftung_versatz: tuple[float, float] = (0.0, 0.0)
+    beschriftung_groesse_pt: float | None = None
+    beschriftung_hintergrund: bool = False
+    sichtbar: bool = True
+    id: str | None = None
+
+    @property
+    def mu(self) -> float:
+        return self.n * self.p
+
+    @property
+    def sigma(self) -> float:
+        return math.sqrt(self.n * self.p * (1 - self.p))
+
+    def wahrscheinlichkeiten(self) -> np.ndarray:
+        """P(X = k) für k = 0 … n (über Logarithmen, damit auch große n gehen)."""
+        n, p = self.n, self.p
+        if p <= 0 or p >= 1:
+            ergebnis = np.zeros(n + 1)
+            ergebnis[0 if p <= 0 else n] = 1.0
+            return ergebnis
+        a, b = math.log(p), math.log1p(-p)
+        return np.array([math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+                                  + k * a + (n - k) * b) for k in range(n + 1)])
+
+    def grenzen(self) -> tuple[int, int] | None:
+        """Kleinstes und größtes hervorgehobenes k (kann leer sein: erstes > zweites); None ohne Bereich."""
+        if not self.markiert:
+            return None
+        von = 0 if self.markiert == "hoechstens" else self.von
+        bis = {"gleich": self.von, "mindestens": self.n}.get(self.markiert, self.bis)
+        return max(von, 0), min(bis, self.n)
+
+    def wert(self) -> float | None:
+        """Wahrscheinlichkeit des hervorgehobenen Bereichs."""
+        grenzen = self.grenzen()
+        if grenzen is None:
+            return None
+        a, b = grenzen
+        return min(1.0, math.fsum(self.wahrscheinlichkeiten()[a:b + 1])) if a <= b else 0.0
+
+    def beschriftung(self) -> list[str]:
+        """Zeilen der Beschriftung im Bild, je nach Auswahl: Wahrscheinlichkeit, darunter μ und σ."""
+        zeilen = [f"${self.formel()}$"] if self.wert_anzeigen and self.markiert else []
+        werte = [rf"{name} {_wert_formel(wert)}" for name, wert, an in
+                 ((r"\mu", self.mu, self.mu_anzeigen), (r"\sigma", self.sigma, self.sigma_anzeigen)) if an]
+        return zeilen + ([f"${r'\quad '.join(werte)}$"] if werte else [])
+
+    def formel(self) -> str:
+        """Hervorgehobener Bereich mit Wert (ohne $), z. B. P(X \\leq 3) \\approx 0{,}1719."""
+        wert = self.wert()
+        if wert is None:
+            return ""
+        ereignis = {"gleich": f"X = {self.von}", "hoechstens": rf"X \leq {self.bis}",
+                    "mindestens": rf"X \geq {self.von}",
+                    "zwischen": rf"{self.von} \leq X \leq {self.bis}"}[self.markiert]
+        return f"P({ereignis}) {_wert_formel(wert, 4)}"
+
+
+@dataclass
 class Text:
     """Freier Text, z. B. zur Beschriftung von Bewegungsabschnitten in einem s-t-Diagramm.
 
@@ -449,10 +528,10 @@ FESTE_EBENEN = ("gitter", "achsen", "zahlen", "achsentitel")
 FUNKTIONSNAMEN = ("f", "g", "h", "k", "p", "q", "u", "v")  # Namen für neue Funktionen, danach f1, f2 …
 
 _ID_PRAEFIX = {Funktion: "f", Punkt: "punkt", Steigungsdreieck: "dreieck", Winkel: "winkel",
-               Kreis: "kreis", Strecke: "strecke", Vektor: "vektor", Flaeche: "flaeche", Text: "text", Bereich: "bereich"}
+               Kreis: "kreis", Strecke: "strecke", Vektor: "vektor", Flaeche: "flaeche", Binomial: "binomial", Text: "text", Bereich: "bereich"}
 
 _RANG = {"gitter": 0, Winkel: 1, "achsen": 2, "zahlen": 3, "achsentitel": 3,
-         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Vektor: 5, Punkt: 6, Flaeche: 1, Text: 7, Bereich: 1}
+         Funktion: 4, Kreis: 4, Steigungsdreieck: 5, Strecke: 5, Vektor: 5, Punkt: 6, Flaeche: 1, Binomial: 1, Text: 7, Bereich: 1}
 
 
 def _rang(e) -> int:
@@ -477,6 +556,8 @@ def ebenen_name(e) -> str:
         return f"Vektor {e.name or e.id}"
     if isinstance(e, Flaeche):
         return flaechen_text(e)
+    if isinstance(e, Binomial):
+        return binomial_text(e)
     if isinstance(e, Text):
         return f"Text {e.text}"
     if isinstance(e, Bereich):
@@ -499,6 +580,21 @@ def vektor_formel(name: str) -> str:
     elif kern:
         kern = rf"\overset{{\longrightarrow}}{{{kern}}}"
     return f"${kern}{strich}{index}$"
+
+
+def binomial_text(e: "Binomial") -> str:
+    return f"Binomialverteilung B({e.n}; {zahl_text(round(e.p, 4))})"
+
+
+def _wert_formel(wert: float, stellen: int = 2) -> str:
+    """'= 4{,}5' oder '\\approx 10{,}67' (gerundet auf `stellen` Nachkommastellen)."""
+    gerundet = round(wert, stellen)
+    if gerundet == 0:
+        gerundet = 0.0  # kein „−0“
+    genau = abs(wert - gerundet) < (1e-6 if stellen <= 2 else 1e-9) * max(1.0, abs(wert))
+    zeichen = "=" if genau else r"\approx"
+    # {−}: Vorzeichen, kein Rechenzeichen – sonst setzt mathtext dahinter einen Abstand
+    return f"{zeichen} {zahl_text(gerundet).replace(',', '{,}').replace('−', '{−}')}"
 
 
 def flaechen_text(e: "Flaeche") -> str:
@@ -605,6 +701,10 @@ class Diagramm:
     @property
     def flaechen(self) -> list[Flaeche]:
         return [e for e in self.ebenen if isinstance(e, Flaeche)]
+
+    @property
+    def binomiale(self) -> list[Binomial]:
+        return [e for e in self.ebenen if isinstance(e, Binomial)]
 
     @property
     def texte(self) -> list[Text]:
@@ -742,6 +842,16 @@ class Diagramm:
         fl = Flaeche(oben, unten, von, bis, **einstellungen)
         self._einfuegen(fl)
         return fl
+
+    def binomial(self, n: int, p: float, achsen: bool = True, **einstellungen) -> Binomial:
+        """Binomialverteilung; mit `achsen` werden die Achsen zu k und P(X = k) und passend eingeteilt."""
+        b = Binomial(n, p, **einstellungen)
+        self._einfuegen(b)
+        if achsen:
+            from . import autofokus
+            autofokus.achsen_fuer_verteilung(self)
+            autofokus.anwenden(self, autofokus.vorschlag(self))
+        return b
 
     def text(self, text: str, x: float = 0.0, y: float = 0.0, **einstellungen) -> Text:
         """Freier Text bei (x, y); mit lage="funktion", funktion=f über der Kurve, siehe Klasse Text."""
@@ -1008,7 +1118,7 @@ class Diagramm:
             "gitter": self._gitter, "achsen": self._achsen,
             "zahlen": self._zahlen, "achsentitel": self._achsentitel,
             Funktion: self._graph, Steigungsdreieck: self._dreieck, Winkel: self._winkel, Punkt: self._punkt,
-            Kreis: self._kreis, Strecke: self._strecke, Vektor: self._vektor, Flaeche: self._flaeche,
+            Kreis: self._kreis, Strecke: self._strecke, Vektor: self._vektor, Flaeche: self._flaeche, Binomial: self._binomial,
             Text: self._text, Bereich: self._bereich,
         }
         for nummer, e in enumerate(self.ebenen):
@@ -1468,17 +1578,8 @@ class Diagramm:
         links, rechts = np.clip(grenzen[:-1], x_a, x_e), np.clip(grenzen[1:], x_a, x_e)
         sichtbar = rechts > links
         for y1, y2, farbe in teile:
-            y1, y2 = np.clip(y1, y_a, y_e), np.clip(y2, y_a, y_e)
-            ecken = [[(a, u), (b, u), (b, o), (a, o)] for a, b, u, o, da in zip(links, rechts, y1, y2, sichtbar)
-                     if da and u != o]
-            if not ecken:
-                continue
-            ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor=farbe, edgecolor="none",
-                                             alpha=fl.deckkraft, zorder=z), autolim=False)
-            if fl.schraffur:
-                ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor="none", edgecolor=farbe,
-                                                 hatch="\\\\\\" if fl.schraffur_umgekehrt else "///", zorder=z + 1),
-                                  autolim=False)
+            muster = ("\\\\\\" if fl.schraffur_umgekehrt else "///") if fl.schraffur else None
+            self._rechtecke(ax, links, rechts, y1, y2, farbe, fl.deckkraft, muster, z)
         breite_mm = (grenzen[1] - grenzen[0]) * self._mm_pro_x()
         for a, b, i in zip(grenzen[:-1], grenzen[1:], range(len(tief))):
             # längeres Rechteck zuerst, damit der Rand des kürzeren ganz zu sehen ist
@@ -1490,6 +1591,91 @@ class Diagramm:
         aussen = np.where(np.abs(hoch) >= np.abs(tief), hoch, tief) if fl.summe == "beide" else linien[0][0]
         self._flaechen_text(ax, fl, (links + rechts)[sichtbar] / 2, np.zeros(int(sichtbar.sum())),
                             np.clip(aussen[sichtbar], y_a, y_e))
+
+    def _rechtecke(self, ax, links, rechts, y1, y2, farbe: str, deckkraft: float, muster: str | None, z: float) -> None:
+        """Gefüllte Rechtecke ohne Rand, am Zeichenbereich abgeschnitten."""
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        links, rechts = np.clip(links, x_a, x_e), np.clip(rechts, x_a, x_e)
+        y1, y2 = np.clip(y1, y_a, y_e), np.clip(y2, y_a, y_e)
+        ecken = [[(a, u), (b, u), (b, o), (a, o)] for a, b, u, o in zip(links, rechts, y1, y2) if b > a and u != o]
+        if not ecken:
+            return
+        ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor=farbe, edgecolor="none",
+                                         alpha=deckkraft, zorder=z), autolim=False)
+        if muster:
+            ax.add_collection(PolyCollection(ecken, linewidth=0, clip_on=False, facecolor="none", edgecolor=farbe,
+                                             hatch=muster, zorder=z + 1), autolim=False)
+
+    def _binomial(self, ax, b: Binomial, z: float) -> None:
+        x_a, x_e, y_a, y_e = self._zeichenrand()
+        p = b.wahrscheinlichkeiten()
+        k = np.arange(b.n + 1)
+        grenzen = b.grenzen()
+        markiert = (k >= grenzen[0]) & (k <= grenzen[1]) if grenzen else np.zeros(b.n + 1, dtype=bool)
+        # nur Balken, die im Bild liegen und höher als eine Haarlinie sind
+        zeigen = (k + b.breite / 2 > x_a) & (k - b.breite / 2 < x_e) & (p * self._mm_pro_y() > 0.02)
+        rand_pt = 0.8 if b.breite * self._mm_pro_x() > 1.5 else 0.3
+        muster = "\\\\\\" if b.schraffur_umgekehrt else "///"
+        for auswahl, farbe, schraffur in ((zeigen & ~markiert, b.farbe, None),
+                                       (zeigen & markiert, b.farbe_markiert, muster if b.schraffur else None)):
+            links, rechts, hoehe = k[auswahl] - b.breite / 2, k[auswahl] + b.breite / 2, p[auswahl]
+            self._rechtecke(ax, links, rechts, np.zeros_like(hoehe), hoehe, farbe, b.deckkraft, schraffur, z)
+            for l, r, h in zip(links, rechts, hoehe):
+                xs, ys = abschneiden_rechteck([l, l, r, r], [0, h, h, 0], x_a, x_e, y_a, y_e)
+                if len(xs):  # hervorgehobene Balken liegen vorn, damit ihr Rand ganz zu sehen ist
+                    ax.plot(xs, ys, color=farbe, linewidth=rand_pt, zorder=z + (3 if farbe == b.farbe_markiert else 2),
+                            solid_joinstyle="miter", clip_on=False)
+        if b.normalkurve and b.sigma > 0:
+            xs = np.linspace(x_a, x_e, 801)
+            ys = np.exp(-((xs - b.mu) / b.sigma) ** 2 / 2) / (b.sigma * math.sqrt(2 * math.pi))
+            xs, ys = abschneiden(xs, ys, y_a, y_e)
+            ax.plot(xs, ys, color=b.farbe_normalkurve, linewidth=1.5, zorder=z + 5, clip_on=False)
+        text = b.beschriftung()
+        if text and zeigen.any():
+            # ohne Wahrscheinlichkeit (oder wenn ihr Bereich nicht im Bild ist) über die ganze Verteilung
+            mit_wert = b.wert_anzeigen and (zeigen & markiert).any()
+            self._binomial_text(ax, b, text, k[zeigen & markiert] if mit_wert else k[zeigen], p, zeigen)
+
+    def _binomial_text(self, ax, b: Binomial, zeilen: list[str], stellen, p, zeigen) -> None:
+        """Beschriftung über die Balken `stellen` schreiben; liegen sie neben dem höchsten Balken, dann auf
+        der freien Seite, damit der Text nicht in den höheren Balken steht. Reicht der Platz nach oben
+        nicht, kommt sie in die freie obere Ecke."""
+        x_a, x_e, _, y_e = self._zeichenrand()
+        links, rechts = max(stellen[0] - 0.5, x_a), min(stellen[-1] + 0.5, x_e)
+        gipfel = int(np.argmax(p))
+        schrift_pt = b.beschriftung_groesse_pt or self.achsen.schriftgroesse_pt
+        platz_mm = 34 * schrift_pt / 11  # etwa so breit ist der Text
+        k = np.arange(b.n + 1)
+        luft = self._mm_y(3.0 if b.normalkurve else 1.5)  # die Glockenkurve läuft über die Ecken der Balken hinaus
+
+        def hoehe_bei(von, bis) -> float:
+            """Höchster sichtbarer Balken zwischen von und bis."""
+            nah = zeigen & (k + 0.5 > von) & (k - 0.5 < bis)
+            return float(p[nah].max()) if nah.any() else 0.0
+
+        if stellen[-1] < gipfel and (rechts - x_a) * self._mm_pro_x() >= platz_mm:
+            x, ha, hoehe = rechts - self._mm_x(0.5), "right", p[stellen].max()
+        elif stellen[0] > gipfel and (x_e - links) * self._mm_pro_x() >= platz_mm:
+            x, ha, hoehe = links + self._mm_x(0.5), "left", p[stellen].max()
+        else:  # mittig, hoch genug für alle Balken unter dem Text
+            x, ha = (links + rechts) / 2, "center"
+            hoehe = max(hoehe_bei(x - self._mm_x(platz_mm / 2), x + self._mm_x(platz_mm / 2)), p[stellen].max())
+        y = min(hoehe, y_e) + luft
+        text_hoehe = self._mm_y(1.4 * len(zeilen) * schrift_pt * 25.4 / 72)
+        if len(zeilen) > 1 and y + text_hoehe > y_e:
+            x0 = self._achsen_lage()[0]
+            unten = y_e - text_hoehe - self._mm_y(1)
+            ecken = [("right", x_e - self._mm_x(1), x_e - self._mm_x(platz_mm + 1), x_e),
+                     ("left", x0 + self._mm_x(1.5), x0, x0 + self._mm_x(platz_mm + 1.5))]
+            if gipfel - x0 > x_e - gipfel:  # Berg liegt rechts: zuerst links versuchen
+                ecken.reverse()
+            for seite, x_ecke, von, bis in ecken:
+                if hoehe_bei(von, bis) + luft <= unten:
+                    x, ha, y = x_ecke, seite, unten
+                    break
+        x, y = self._verschoben(b, x, y)
+        ax.text(x, y, "\n".join(zeilen), ha=ha, va="bottom", color="black", zorder=10_000,
+                clip_on=False, **self._textstil(b))
 
     def streifen_hoehen(self, fl: Flaeche):
         """(Streifengrenzen, kleinste Werte, größte Werte) von f je Streifen – auch wenn der Hoch- oder
@@ -1561,7 +1747,7 @@ class Diagramm:
         werte = self.summenwerte(fl)
         if werte is None:
             return []
-        return [f"{name}_{{{fl.streifen_anzahl}}} {self._wert_formel(wert)}"
+        return [f"{name}_{{{fl.streifen_anzahl}}} {_wert_formel(wert)}"
                 for name, wert, art in (("U", werte[0], "unter"), ("O", werte[1], "ober"))
                 if fl.summe in (art, "beide")]
 
@@ -1571,22 +1757,12 @@ class Diagramm:
         if not fl.beschriftung:
             return ""
         if fl.beschriftung == "inhalt" and fl.mit_betrag:
-            return f"$A {self._wert_formel(self.flaecheninhalt(fl))}$"
+            return f"$A {_wert_formel(self.flaecheninhalt(fl))}$"
         if fl.beschriftung in ("inhalt", "integral_wert"):  # ohne Betrag gibt es kein „A =“
             return self.integral_mit_wert(fl)
         if fl.beschriftung == "integral":
             return self.integral_text(fl)
         return fl.beschriftung
-
-    @staticmethod
-    def _wert_formel(wert: float) -> str:
-        """'= 4{,}5' oder '\\approx 10{,}67' (gerundet auf zwei Stellen)."""
-        gerundet = round(wert, 2)
-        if gerundet == 0:
-            gerundet = 0.0  # kein „−0“
-        zeichen = "=" if abs(wert - gerundet) < 1e-6 * max(1.0, abs(wert)) else r"\approx"
-        # {−}: Vorzeichen, kein Rechenzeichen – sonst setzt mathtext dahinter einen Abstand
-        return f"{zeichen} {zahl_text(gerundet).replace(',', '{,}').replace('−', '{−}')}"
 
     def integralwert(self, fl: Flaeche) -> float:
         """Wert des Integrals von `von` bis `bis` über oben − unten (mit Vorzeichen)."""
@@ -1597,7 +1773,7 @@ class Diagramm:
     def integral_mit_wert(self, fl: Flaeche) -> str:
         """∫ … dx = Wert (Flächeninhalt bei Betrag, sonst der Wert des Integrals)."""
         wert = self.flaecheninhalt(fl) if fl.mit_betrag else self.integralwert(fl)
-        return self.integral_text(fl)[:-1] + f" {self._wert_formel(wert)}$"
+        return self.integral_text(fl)[:-1] + f" {_wert_formel(wert)}$"
 
     def integral_text(self, fl: Flaeche) -> str:
         """Das Integral zur Fläche als Formel, z. B. $\\int_{-2}^{1} (f(x) - g(x))\\,dx$."""
