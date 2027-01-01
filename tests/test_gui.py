@@ -648,6 +648,9 @@ def test_werkzeugleiste_symbole_und_texte(fenster):
     from PySide6.QtWidgets import QToolBar
     leiste = fenster.findChild(QToolBar)
     aktionen = [a for a in leiste.actions() if not a.isSeparator()]
+    schalter = next(a for a in aktionen if leiste.widgetForAction(a) is fenster.hell_dunkel)
+    assert aktionen.index(schalter) == len(aktionen) - 2  # gleich links neben „Info“
+    aktionen.remove(schalter)
     assert [a.text().rstrip(" …") for a in aktionen] == [
         "Neu", "Öffnen", "Speichern", "Speichern unter", "Rückgängig", "Wiederholen",
         "Exportieren", "Kopieren", "Auto-Zoom", "", "Info"]
@@ -1167,3 +1170,20 @@ def test_sigma_bereich_folgt_den_kennwerten(fenster):
     assert fenster.d.binomiale[0].grenzen() == (45, 55) and "k = 45 bis 55" in formular.sigma_text.text()
     formular.markiert.setCurrentText("P(a ≤ X ≤ b)")
     assert formular.sigma_text.isHidden() and not formular.grenzen_zeile.isHidden()
+
+
+def test_hell_dunkel_schalter(fenster, monkeypatch):
+    from funktionen_zeichnen.gui import hell_dunkel
+    gemerkt = {}
+    monkeypatch.setattr("PySide6.QtCore.QSettings.setValue", lambda self, key, wert: gemerkt.update({key: wert}))
+    vorher = hell_dunkel.ist_dunkel()
+    try:
+        fenster.hell_dunkel.click()
+        QtWidgets.QApplication.processEvents()
+        assert hell_dunkel.ist_dunkel() is not vorher
+        assert gemerkt == {"oberflaeche": "hell" if vorher else "dunkel"}
+        assert fenster.hell_dunkel.isChecked() is not vorher
+        fenster.hell_dunkel.click()
+        assert hell_dunkel.ist_dunkel() is vorher
+    finally:
+        hell_dunkel.setzen(vorher)

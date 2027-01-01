@@ -248,11 +248,7 @@ class Kaertchen(QFrame):
             return
         self._vorher = self.element.term
         self.eingabe.setText(self.element.term)
-        bild = self._bild(f"${_name_latex(self.element.id)}(x) =$")
-        if bild is not None:
-            self.name.setPixmap(bild)
-        else:
-            self.name.setText(f"{self.element.id}(x) =")
+        self._name_zeigen()
         self.anzeige.hide()
         self.eingabe_zeile.show()
         self.eingabe.show()
@@ -263,6 +259,23 @@ class Kaertchen(QFrame):
         self.eingabe.setFocus()
         self.eingabe.selectAll()
         self._groesse_melden()
+
+    def _name_zeigen(self) -> None:
+        bild = self._bild(f"${_name_latex(self.element.id)}(x) =$")
+        if bild is not None:
+            self.name.setPixmap(bild)
+        else:
+            self.name.setText(f"{self.element.id}(x) =")
+
+    def eingabe_auffrischen(self) -> None:
+        """Hell/dunkel gewechselt, während der Term bearbeitet wird: Formeln in der neuen Textfarbe."""
+        if not self.bearbeitet():
+            return
+        self._name_zeigen()
+        if self.vorschau.text() == KURZHILFE:
+            self.vorschau.setStyleSheet(f"color: {self._textfarbe(True)}; font-size: 9pt;")
+        elif not self._fehler:
+            self._vorschau_zeigen(self.eingabe.text())
 
     def _getippt(self, text: str) -> None:
         self._vorschau_zeigen(text)
@@ -369,6 +382,7 @@ class KaertchenListe(QListWidget):
             if karte is not None:
                 karte.setStyleSheet("")
                 karte._stil()
+                karte.eingabe_auffrischen()
 
     def kaertchen(self, zeile: int) -> Kaertchen | None:
         item = self.item(zeile)

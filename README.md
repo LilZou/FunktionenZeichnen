@@ -123,7 +123,7 @@ Werden von GitHub Actions gebaut (`.github/workflows/programme-bauen.yml`, Start
 
 - per Hand: Reiter **Actions** → „Programme bauen“ → **Run workflow**; danach im Lauf unter „Artifacts“ herunterladen
   (oder im Terminal: `gh workflow run programme-bauen.yml`)
-- bei einem Versions-Tag (`git tag v0.2.0 && git push --tags`): zusätzlich als **Release**
+- bei einem Versions-Tag (`git tag v0.3.0 && git push --tags`): zusätzlich als **Release**
 
 Nicht bei jedem Push, weil macOS- und Windows-Minuten bei privaten Repositories mehrfach zählen.
 Die macOS-App ist nicht signiert: beim ersten Start Rechtsklick → „Öffnen“. Sie ist für Apple-Silicon-Macs (M1 und neuer).

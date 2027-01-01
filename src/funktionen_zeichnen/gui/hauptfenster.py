@@ -43,6 +43,7 @@ from ..diagramm import (Achse, Bereich, Binomial, binomial_text, Diagramm, Flaec
 from ..term import bezug_muster
 from .eingaben import GriffSplitter
 from .eigenschaften import FunktionFormular, KoordinatenFormular, formular_fuer
+from .hell_dunkel import Schalter, anwenden, stile_auffrischen
 from .info import InfoFenster
 from .kaertchen import Kaertchen, KaertchenListe
 from .symbole import symbol
@@ -115,6 +116,7 @@ class Hauptfenster(QMainWindow):
     def __init__(self):
         super().__init__()
         self.einstellungen = QSettings("funktionen-zeichnen", "funktionen-zeichnen")
+        anwenden(self.einstellungen)
         self.d: Diagramm = self._neues_diagramm()
         self.pfad: Path | None = None
         self.geaendert = False
@@ -351,9 +353,11 @@ class Hauptfenster(QMainWindow):
                 self._symbol_aktionen[symbol_name] = aktion
             leiste.widgetForAction(aktion).setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonIconOnly if symbol_name else Qt.ToolButtonStyle.ToolButtonTextOnly)
-        abstand = QWidget()  # schiebt den Info-Knopf ganz nach rechts
+        abstand = QWidget()  # schiebt Hell/Dunkel-Schalter und Info-Knopf ganz nach rechts
         abstand.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         leiste.addWidget(abstand)
+        self.hell_dunkel = Schalter(self.einstellungen)
+        leiste.addWidget(self.hell_dunkel)
         info = QAction("Info", self)
         info.setToolTip("Über dieses Programm")
         info.triggered.connect(self.info_zeigen)
@@ -382,6 +386,7 @@ class Hauptfenster(QMainWindow):
             QTimer.singleShot(0, self._farben_auffrischen)  # erst wenn alle Teile die neuen Farben haben
 
     def _farben_auffrischen(self) -> None:
+        stile_auffrischen(self)
         dunkel = self.palette().color(QPalette.ColorRole.Window).lightness() < 128
         for ueberschrift in self._menue_ueberschriften:
             ueberschrift.setStyleSheet(f"color: {'#6cb2f0' if dunkel else '#1f66a8'}; font-weight: bold;")
@@ -393,6 +398,8 @@ class Hauptfenster(QMainWindow):
         karte = self.liste.kaertchen(self.liste.currentRow())
         if karte is not None and not karte.bearbeitet():
             self._auswahl_geaendert(self.liste.currentRow())
+        elif isinstance(formular := self.eigenschaften.widget(), FunktionFormular):
+            formular._kf_bild(formular.f.id)  # Formular nicht neu bauen, solange getippt wird
 
     def koordinaten_neu(self) -> None:
         """Abschnitt „Koordinatensystem“ neu aufbauen (neues Diagramm, Achsen umgestellt)."""
